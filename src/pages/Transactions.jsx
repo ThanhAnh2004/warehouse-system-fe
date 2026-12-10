@@ -1,6 +1,8 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useContext } from 'react';
 import ReactDOM from 'react-dom';
 import apiClient from '../api/client';
+import { useDialog } from '../context/DialogContext';
+import { AuthContext } from '../context/AuthContext';
 import {
   Plus, Search, Download, Calendar, ChevronDown, ChevronUp, ChevronRight,
   FileText, ArrowRight, ArrowDownCircle, ArrowUpCircle, Repeat, SlidersHorizontal, Info, X,
@@ -19,9 +21,9 @@ const TX_TYPES = [
 const fmtVND = (n) => new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(n || 0);
 
 const Transactions = () => {
+  const { showAlert, showConfirm } = useDialog();
+  const { hasPermission } = useContext(AuthContext);
   const [productMap, setProductMap] = useState({});
-  const [products, setProducts] = useState([]);
-  const [warehouseLocations, setWarehouseLocations] = useState([]);
   const [search, setSearch] = useState('');
   const [sortBy, setSortBy] = useState('createdAt');
   const [sortOrder, setSortOrder] = useState('DESC');
@@ -29,22 +31,11 @@ const Transactions = () => {
   const [endDate, setEndDate] = useState('');
   const [datePreset, setDatePreset] = useState('ALL');
   const [expandedTxId, setExpandedTxId] = useState(null);
-  const [showModal, setShowModal] = useState(false);
-  const [refreshKey, setRefreshKey] = useState(0);
-  const [productSearch, setProductSearch] = useState('');
 
   // Saga Inspection Modal State
   const [selectedSaga, setSelectedSaga] = useState(null);
   const [sagaModalOpen, setSagaModalOpen] = useState(false);
   const [sagaLoading, setSagaLoading] = useState(false);
-  const [newTransaction, setNewTransaction] = useState({
-    productId: '',
-    type: 'OUTBOUND',
-    quantity: 1,
-    locationFrom: '',
-    locationTo: '',
-    note: ''
-  });
 
   const [counts, setCounts] = useState({});
   const [countsLoading, setCountsLoading] = useState(true);
@@ -54,7 +45,7 @@ const Transactions = () => {
 
   // Lock body scroll when modal is active
   useEffect(() => {
-    if (showModal) {
+    if (sagaModalOpen) {
       document.body.style.overflow = 'hidden';
     } else {
       document.body.style.overflow = 'auto';
@@ -62,38 +53,31 @@ const Transactions = () => {
     return () => {
       document.body.style.overflow = 'auto';
     };
-  }, [showModal]);
+  }, [sagaModalOpen]);
 
-  const isMobile = window.innerWidth <= 768;
   const modalBackdropStyle = {
     position: 'fixed',
     top: 0,
     right: 0,
     bottom: 0,
-    left: isMobile ? 0 : 'var(--sidebar-width, 280px)',
-    background: 'rgba(15, 23, 42, 0.65)',
+    left: 0,
+    width: '100vw',
+    height: '100vh',
+    background: 'rgba(15, 23, 42, 0.75)',
     backdropFilter: 'blur(8px)',
     WebkitBackdropFilter: 'blur(8px)',
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
-    zIndex: 9999,
+    zIndex: 99999,
     padding: '1rem',
+    margin: 0,
+    boxSizing: 'border-box',
   };
 
   useEffect(() => {
     fetchProducts();
-    fetchLocations();
   }, []);
-
-  const fetchLocations = async () => {
-    try {
-      const res = await apiClient.get('/inventory/locations');
-      setWarehouseLocations(res.data || []);
-    } catch (err) {
-      console.error('Failed to fetch locations:', err);
-    }
-  };
 
   const fetchProducts = async () => {
     try {
@@ -101,41 +85,13 @@ const Transactions = () => {
       const map = {};
       const list = prodRes.data?.data || [];
       list.forEach(p => {
-        map[p.id] = { name: p.name, sku: p.sku, price: parseFloat(p.price) || 0 };
+        map[p.id] = { name: p.name, sku: p.sku, unit: p.unit || 'món', price: parseFloat(p.price) || 0 };
       });
       setProductMap(map);
-      setProducts(list);
-      if (list.length > 0) {
-        setNewTransaction(prev => ({ ...prev, productId: list[0].id }));
-      }
     } catch (err) {
       console.error(err);
     }
   };
-
-  // Find locations containing the selected product for OUTBOUND / TRANSFER
-  const getProductLocations = (productId) => {
-    if (!productId) return [];
-    return warehouseLocations.filter(loc =>
-      loc.items?.some(it => it.productId === productId && it.quantity > 0)
-    );
-  };
-
-  const productRacks = getProductLocations(newTransaction.productId);
-
-  // Auto-set locationFrom when product or type changes
-  useEffect(() => {
-    if (newTransaction.type === 'OUTBOUND' || newTransaction.type === 'TRANSFER') {
-      if (productRacks.length > 0) {
-        const hasCurrent = productRacks.some(r => r.code === newTransaction.locationFrom);
-        if (!hasCurrent) {
-          setNewTransaction(prev => ({ ...prev, locationFrom: productRacks[0].code }));
-        }
-      } else {
-        setNewTransaction(prev => ({ ...prev, locationFrom: '' }));
-      }
-    }
-  }, [newTransaction.productId, newTransaction.type, warehouseLocations]);
 
   const handleDatePresetChange = (preset) => {
     setDatePreset(preset);
@@ -169,21 +125,23 @@ const Transactions = () => {
       });
       const list = res.data?.data || [];
       if (list.length === 0) {
-        alert('Không tìm thấy giao dịch nào để xuất CSV.');
+        showAlert('Không tìm thấy giao dịch nào để xuất CSV.');
         return;
       }
 
       const headers = ['Mã Giao Dịch', 'Loại Giao Dịch', 'Tên Sản Phẩm', 'Mã SKU', 'Số Lượng', 'Đơn Giá (VNĐ)', 'Tổng Giá Trị (VNĐ)', 'Trạng Thái', 'Thời Gian', 'Ghi Chú'];
       const rows = list.map(t => {
         const prod = productMap[t.productId];
-        const unitPrice = prod?.price || 0;
+        const unitPrice = (t.unitPrice && Number(t.unitPrice) > 0) ? Number(t.unitPrice) : (prod?.price || 0);
+        const prodName = t.productName || prod?.name || 'Không xác định';
+        const prodSku = t.productSku || prod?.sku || '';
         const totalVal = Math.abs(t.quantity * unitPrice);
         const dateStr = new Date(t.createdAt).toLocaleString('vi-VN');
         return [
           `"${t.id}"`,
           `"${t.type}"`,
-          `"${(prod?.name || 'Không xác định').replace(/"/g, '""')}"`,
-          `"${(prod?.sku || '').replace(/"/g, '""')}"`,
+          `"${prodName.replace(/"/g, '""')}"`,
+          `"${prodSku.replace(/"/g, '""')}"`,
           t.quantity,
           unitPrice,
           totalVal,
@@ -202,7 +160,7 @@ const Transactions = () => {
       link.click();
       document.body.removeChild(link);
     } catch (err) {
-      alert('Xuất file CSV thất bại: ' + err.message);
+      showAlert('Xuất file CSV thất bại: ' + err.message);
     }
   };
 
@@ -220,28 +178,7 @@ const Transactions = () => {
     }
   };
 
-  const handleOpenModal = () => {
-    setProductSearch('');
-    fetchLocations();
-    if (products.length > 0) {
-      const firstProdId = products[0].id;
-      const racks = getProductLocations(firstProdId);
-      setNewTransaction({
-        productId: firstProdId,
-        type: 'OUTBOUND',
-        quantity: 1,
-        locationFrom: racks.length > 0 ? racks[0].code : '',
-        locationTo: '',
-        note: ''
-      });
-    }
-    setShowModal(true);
-  };
 
-  const filteredProductsForSelect = products.filter(p =>
-    p.name?.toLowerCase().includes(productSearch.toLowerCase()) ||
-    p.sku?.toLowerCase().includes(productSearch.toLowerCase())
-  );
 
   useEffect(() => {
     const fetchCounts = async () => {
@@ -262,7 +199,7 @@ const Transactions = () => {
       }
     };
     fetchCounts();
-  }, [search, startDate, endDate, refreshKey]);
+  }, [search, startDate, endDate]);
 
   const fetchGroup = async (type, page = 1) => {
     setGroups(prev => ({ ...prev, [type]: { ...(prev[type] || {}), loading: true } }));
@@ -290,58 +227,7 @@ const Transactions = () => {
     Object.keys(expanded).forEach(type => {
       if (expanded[type]) fetchGroup(type, 1);
     });
-  }, [search, sortBy, sortOrder, startDate, endDate, refreshKey]);
-
-  const handleCreateTransaction = async (e) => {
-    e.preventDefault();
-    try {
-      const qty = parseInt(newTransaction.quantity, 10);
-      if (isNaN(qty) || (newTransaction.type === 'ADJUSTMENT' ? qty === 0 : qty <= 0)) {
-        alert(
-          newTransaction.type === 'ADJUSTMENT'
-            ? 'Vui lòng nhập số lượng khác 0 (Số âm để giảm tồn kho do hỏng hóc).'
-            : 'Vui lòng nhập số lượng hợp lệ lớn hơn 0.'
-        );
-        return;
-      }
-
-      if (newTransaction.type === 'OUTBOUND') {
-        if (!newTransaction.locationFrom) {
-          alert('Vui lòng chọn Kệ Kho cần xuất hàng!');
-          return;
-        }
-      }
-
-      const payload = {
-        productId: newTransaction.productId,
-        type: newTransaction.type,
-        quantity: qty,
-        note: newTransaction.note
-      };
-
-      if (newTransaction.type === 'INBOUND') {
-        payload.locationTo = 'DEFAULT_WAREHOUSE';
-      } else if (newTransaction.type === 'OUTBOUND') {
-        payload.locationFrom = newTransaction.locationFrom;
-      } else if (newTransaction.type === 'TRANSFER') {
-        payload.locationFrom = newTransaction.locationFrom;
-        payload.locationTo = newTransaction.locationTo;
-      } else if (newTransaction.type === 'ADJUSTMENT') {
-        payload.locationTo = newTransaction.locationFrom || 'DEFAULT_WAREHOUSE';
-      }
-
-      await apiClient.post('/transactions', payload);
-      alert('Tạo giao dịch thành công!');
-      setShowModal(false);
-      setProductSearch('');
-
-      setRefreshKey(prev => prev + 1);
-      fetchLocations();
-      setExpanded(prev => ({ ...prev, [payload.type]: true }));
-    } catch (err) {
-      alert('Lỗi tạo giao dịch: ' + (err.response?.data?.message || err.message));
-    }
-  };
+  }, [search, sortBy, sortOrder, startDate, endDate]);
 
   const handleSort = (field) => {
     if (sortBy === field) {
@@ -361,16 +247,15 @@ const Transactions = () => {
         <div>
           <h2 className="text-title" style={{ margin: 0 }}>Lịch Sử Giao Dịch Kho Hàng</h2>
           <p className="text-subtitle" style={{ fontSize: '0.9rem', marginTop: '0.25rem' }}>
-            Phân loại theo nhóm giao dịch Nhập - Xuất - Chuyển kệ - Điều chỉnh kiểm kê.
+            Sổ cái kiểm toán biến động kho tự động (Audit Ledger). Ghi nhận tự động từ đơn Thu Mua (Cửa 01) &amp; đơn Xuất Hàng (Cửa 02).
           </p>
         </div>
-        <div style={{ display: 'flex', gap: '0.75rem' }}>
-          <button className="btn btn-outline" onClick={handleExportCSV} style={{ background: 'var(--bg-glass)' }}>
-            <Download size={18} /> Xuất Báo Cáo CSV
-          </button>
-          <button className="btn btn-primary" onClick={handleOpenModal}>
-            <Plus size={18} /> Tạo Giao Dịch Mới
-          </button>
+        <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
+          {(hasPermission('transactions:export') || hasPermission('reports:export')) && (
+            <button className="btn btn-outline" onClick={handleExportCSV} style={{ background: 'var(--bg-glass)', display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <Download size={18} /> Xuất Báo Cáo CSV
+            </button>
+          )}
         </div>
       </div>
 
@@ -393,7 +278,19 @@ const Transactions = () => {
             Phạm Vi Thời Gian
           </div>
           <div style={{ fontSize: '1.1rem', fontWeight: 700, color: 'var(--accent-primary)', marginTop: '0.4rem' }}>
-            {datePreset === 'ALL' ? 'Toàn bộ lịch sử' : datePreset === 'CUSTOM' ? 'Tùy chọn khoảng ngày' : datePreset}
+            {datePreset === 'ALL'
+              ? 'Toàn bộ lịch sử'
+              : datePreset === 'TODAY'
+              ? 'Hôm nay'
+              : datePreset === '7DAYS'
+              ? '7 ngày gần nhất'
+              : datePreset === '30DAYS'
+              ? '30 ngày gần nhất'
+              : datePreset === 'MONTH'
+              ? 'Tháng này'
+              : datePreset === 'CUSTOM'
+              ? 'Tùy chọn khoảng ngày'
+              : datePreset}
           </div>
         </div>
       </div>
@@ -518,7 +415,10 @@ const Transactions = () => {
                           ) : (group.data || []).map((tx, index) => {
                             const isExpanded = expandedTxId === tx.id;
                             const prod = productMap[tx.productId];
-                            const unitPrice = prod?.price || 0;
+                            const displayName = tx.productName || prod?.name || tx.productId;
+                            const displaySku = tx.productSku || prod?.sku || tx.productId;
+                            const displayUnit = tx.productUnit || prod?.unit || 'món';
+                            const unitPrice = (tx.unitPrice && Number(tx.unitPrice) > 0) ? Number(tx.unitPrice) : (prod?.price || 0);
                             const totalValue = Math.abs(tx.quantity * unitPrice);
 
                             return (
@@ -534,17 +434,17 @@ const Transactions = () => {
                                     {isExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
                                   </td>
                                   <td style={{ fontWeight: 600 }}>
-                                    {prod ? prod.name : tx.productId}
+                                    {displayName}
                                     <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', fontWeight: 'normal', marginTop: '2px' }}>
-                                      SKU: {prod ? prod.sku : tx.productId}
+                                      SKU: {displaySku}
                                     </div>
                                   </td>
-                                  <td style={{ fontWeight: 700 }}>{tx.quantity}</td>
+                                  <td style={{ fontWeight: 700 }}>{tx.quantity} {displayUnit}</td>
                                   <td>
-                                    {prod ? (
+                                    {unitPrice > 0 ? (
                                       <>
                                         <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{fmtVND(totalValue)}</div>
-                                        <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '2px' }}>{fmtVND(unitPrice)}/món</div>
+                                        <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '2px' }}>{fmtVND(unitPrice)}/{displayUnit}</div>
                                       </>
                                     ) : '-'}
                                   </td>
@@ -583,7 +483,11 @@ const Transactions = () => {
                                               <span style={{ color: '#10b981' }}>🟢 Nhập kho tổng</span>
                                             ) : (
                                               <>
-                                                <span>Từ Kệ {tx.locationFrom}</span>
+                                                <span>
+                                                  {tx.locationFrom === 'DEFAULT_WAREHOUSE'
+                                                    ? 'Từ Hàng chờ phân kệ'
+                                                    : `Từ Kệ ${tx.locationFrom}`}
+                                                </span>
                                                 <ArrowRight size={14} color="var(--accent-primary)" />
                                                 <span>Đến Kệ {tx.locationTo}</span>
                                               </>
@@ -625,7 +529,7 @@ const Transactions = () => {
                                             style={{ padding: '0.4rem 0.8rem', fontSize: '0.8rem' }}
                                             onClick={(e) => {
                                               e.stopPropagation();
-                                              alert(`In phiếu giao dịch:\nMã ID: ${tx.id}\nSản phẩm: ${prod?.name}\nSố lượng: ${tx.quantity}\nThời gian: ${new Date(tx.createdAt).toLocaleString('vi-VN')}`);
+                                              showAlert(`In phiếu giao dịch:\nMã ID: ${tx.id}\nSản phẩm: ${displayName}\nSố lượng: ${tx.quantity} ${displayUnit}\nThời gian: ${new Date(tx.createdAt).toLocaleString('vi-VN')}`);
                                             }}
                                           >
                                             <FileText size={14} /> In Phiếu Giao Dịch
@@ -672,259 +576,6 @@ const Transactions = () => {
           );
         })}
       </div>
-
-      {/* CREATE TRANSACTION MODAL */}
-      {showModal && ReactDOM.createPortal(
-        <div
-          style={modalBackdropStyle}
-          onClick={(e) => {
-            if (e.target === e.currentTarget) {
-              setShowModal(false);
-              setProductSearch('');
-            }
-          }}
-        >
-          <div
-            className="glass-card animate-scale-in"
-            style={{
-              maxWidth: '580px',
-              width: '92%',
-              maxHeight: '90vh',
-              overflowY: 'auto',
-              padding: '1.75rem',
-              borderRadius: '16px',
-              background: 'var(--bg-card, #ffffff)',
-              boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.35)',
-              border: '1px solid var(--border-color)'
-            }}
-          >
-            {/* Header */}
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem', paddingBottom: '0.75rem', borderBottom: '1px solid var(--border-color)' }}>
-              <div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                  <Plus size={22} color="var(--accent-primary)" />
-                  <h3 className="text-subtitle" style={{ fontWeight: 700, margin: 0, color: 'var(--text-primary)', fontSize: '1.15rem' }}>
-                    Tạo Giao Dịch Kho Mới
-                  </h3>
-                </div>
-                <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', margin: '4px 0 0 0' }}>
-                  Tạo đơn Nhập kho, Xuất kho từ Kệ, Điều chuyển kệ hoặc Điều chỉnh kiểm kê.
-                </p>
-              </div>
-              <button
-                className="btn"
-                style={{ background: 'transparent', border: 'none', padding: '4px', cursor: 'pointer', color: 'var(--text-secondary)' }}
-                onClick={() => { setShowModal(false); setProductSearch(''); }}
-              >
-                <X size={20} />
-              </button>
-            </div>
-
-            <form onSubmit={handleCreateTransaction} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-              
-              {/* Product Selector */}
-              <div className="form-group">
-                <label className="text-subtitle" style={{ fontSize: '0.9rem', marginBottom: '0.4rem', display: 'block', fontWeight: 600 }}>Sản Phẩm</label>
-                <input
-                  type="text"
-                  className="form-input"
-                  placeholder="🔍 Gõ tên hoặc mã SKU để lọc nhanh..."
-                  value={productSearch}
-                  onChange={e => {
-                    const searchVal = e.target.value;
-                    setProductSearch(searchVal);
-                    const matched = products.filter(p =>
-                      p.name?.toLowerCase().includes(searchVal.toLowerCase()) ||
-                      p.sku?.toLowerCase().includes(searchVal.toLowerCase())
-                    );
-                    if (matched.length > 0) {
-                      setNewTransaction(prev => ({ ...prev, productId: matched[0].id }));
-                    }
-                  }}
-                  style={{ marginBottom: '0.5rem' }}
-                />
-                <select
-                  required
-                  className="form-input"
-                  value={newTransaction.productId}
-                  onChange={e => setNewTransaction({ ...newTransaction, productId: e.target.value })}
-                >
-                  {filteredProductsForSelect.map(p => (
-                    <option key={p.id} value={p.id}>
-                      {p.name} ({p.sku}) {p.price ? `- ${p.price.toLocaleString('vi-VN')} VNĐ` : ''}
-                    </option>
-                  ))}
-                  {filteredProductsForSelect.length === 0 && (
-                    <option value="" disabled>Không tìm thấy sản phẩm phù hợp</option>
-                  )}
-                </select>
-              </div>
-
-              {/* Transaction Type */}
-              <div className="form-group">
-                <label className="text-subtitle" style={{ fontSize: '0.9rem', marginBottom: '0.4rem', display: 'block', fontWeight: 600 }}>Loại Giao Dịch</label>
-                <select
-                  className="form-input"
-                  value={newTransaction.type}
-                  onChange={e => setNewTransaction({ ...newTransaction, type: e.target.value })}
-                >
-                  <option value="OUTBOUND">XUẤT KHO (Outbound)</option>
-                  <option value="INBOUND">NHẬP KHO (Inbound)</option>
-                  <option value="TRANSFER">ĐIỀU CHUYỂN KỆ (Transfer)</option>
-                  <option value="ADJUSTMENT">ĐIỀU CHỈNH KIỂM KÊ (Adjustment)</option>
-                </select>
-              </div>
-
-              {/* Quantity */}
-              <div className="form-group">
-                <label className="text-subtitle" style={{ fontSize: '0.9rem', marginBottom: '0.4rem', display: 'block', fontWeight: 600 }}>
-                  Số Lượng
-                </label>
-                <input
-                  required
-                  type="number"
-                  min={newTransaction.type === 'ADJUSTMENT' ? undefined : '1'}
-                  className="form-input"
-                  value={newTransaction.quantity}
-                  onChange={e => {
-                    const val = e.target.value;
-                    setNewTransaction({ ...newTransaction, quantity: val === '' ? '' : parseInt(val, 10) });
-                  }}
-                />
-              </div>
-
-              {/* OUTBOUND LOCATION FROM SELECTOR */}
-              {newTransaction.type === 'OUTBOUND' && (
-                <div className="form-group">
-                  <label className="text-subtitle" style={{ fontSize: '0.9rem', marginBottom: '0.4rem', display: 'block', fontWeight: 600 }}>
-                    Từ Kệ Kho (Xuất Hàng Từ Kệ Nào)
-                  </label>
-                  <select
-                    required
-                    className="form-input"
-                    value={newTransaction.locationFrom}
-                    onChange={e => setNewTransaction({ ...newTransaction, locationFrom: e.target.value })}
-                  >
-                    {productRacks.map(loc => {
-                      const item = loc.items?.find(i => i.productId === newTransaction.productId);
-                      return (
-                        <option key={loc.code} value={loc.code}>
-                          Kệ {loc.code} (Dãy {loc.aisle} - Đang lưu {item?.quantity || 0} sản phẩm)
-                        </option>
-                      );
-                    })}
-                    {productRacks.length === 0 && (
-                      <option value="" disabled>⚠️ Sản phẩm này chưa được xếp vào kệ nào (Hoặc đã hết hàng trên kệ)</option>
-                    )}
-                  </select>
-                  {productRacks.length > 0 && (
-                    <div style={{ fontSize: '0.78rem', color: '#10b981', marginTop: '4px' }}>
-                      🟢 Sản phẩm đang có sẵn trên {productRacks.length} kệ kho. Xuất kho sẽ tự động trừ số lượng trên kệ này.
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* INBOUND HELPER NOTICE (NO RACK REQUIRED) */}
-              {newTransaction.type === 'INBOUND' && (
-                <div style={{ padding: '0.75rem 1rem', background: 'rgba(16, 185, 129, 0.1)', border: '1px solid rgba(16, 185, 129, 0.3)', borderRadius: '8px', fontSize: '0.82rem', color: '#10b981' }}>
-                  <Info size={16} style={{ display: 'inline', marginRight: '6px', verticalAlign: 'middle' }} />
-                  Hàng nhập kho sẽ được ghi nhận vào tồn kho tổng. Bạn không cần chọn kệ kho khi nhập hàng.
-                </div>
-              )}
-
-              {/* TRANSFER LOCATIONS SELECTOR */}
-              {newTransaction.type === 'TRANSFER' && (
-                <>
-                  <div className="form-group">
-                    <label className="text-subtitle" style={{ fontSize: '0.9rem', marginBottom: '0.4rem', display: 'block', fontWeight: 600 }}>Từ Kệ Nguồn (Location From)</label>
-                    <select
-                      required
-                      className="form-input"
-                      value={newTransaction.locationFrom}
-                      onChange={e => setNewTransaction({ ...newTransaction, locationFrom: e.target.value })}
-                    >
-                      {productRacks.map(loc => {
-                        const item = loc.items?.find(i => i.productId === newTransaction.productId);
-                        return (
-                          <option key={loc.code} value={loc.code}>
-                            Kệ {loc.code} (Dãy {loc.aisle} - Đang lưu {item?.quantity || 0} sản phẩm)
-                          </option>
-                        );
-                      })}
-                      {productRacks.length === 0 && (
-                        <option value="" disabled>⚠️ Chưa có sản phẩm trên kệ nào để chuyển</option>
-                      )}
-                    </select>
-                  </div>
-
-                  <div className="form-group">
-                    <label className="text-subtitle" style={{ fontSize: '0.9rem', marginBottom: '0.4rem', display: 'block', fontWeight: 600 }}>Đến Kệ Đích (Location To)</label>
-                    <select
-                      required
-                      className="form-input"
-                      value={newTransaction.locationTo}
-                      onChange={e => setNewTransaction({ ...newTransaction, locationTo: e.target.value })}
-                    >
-                      <option value="">-- Chọn Kệ đến --</option>
-                      {warehouseLocations.filter(l => l.code !== newTransaction.locationFrom).map(l => (
-                        <option key={l.id} value={l.code}>
-                          Kệ {l.code} (Dãy {l.aisle} - Trống {l.maxCapacity - (l.currentItemsCount || 0)} chỗ)
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </>
-              )}
-
-              {/* ADJUSTMENT LOCATION SELECTOR */}
-              {newTransaction.type === 'ADJUSTMENT' && (
-                <div className="form-group">
-                  <label className="text-subtitle" style={{ fontSize: '0.9rem', marginBottom: '0.4rem', display: 'block', fontWeight: 600 }}>Kệ Kho Kiểm Kê</label>
-                  <select
-                    className="form-input"
-                    value={newTransaction.locationFrom}
-                    onChange={e => setNewTransaction({ ...newTransaction, locationFrom: e.target.value })}
-                  >
-                    <option value="DEFAULT_WAREHOUSE">Kho tổng (Mặc định)</option>
-                    {warehouseLocations.map(l => (
-                      <option key={l.id} value={l.code}>Kệ {l.code} (Dãy {l.aisle})</option>
-                    ))}
-                  </select>
-                </div>
-              )}
-
-              {/* Note */}
-              <div className="form-group">
-                <label className="text-subtitle" style={{ fontSize: '0.9rem', marginBottom: '0.4rem', display: 'block', fontWeight: 600 }}>Ghi Chú / Lý Do</label>
-                <textarea
-                  className="form-input"
-                  rows="3"
-                  placeholder="Nhập số hóa đơn, lý do xuất nhập kho..."
-                  value={newTransaction.note}
-                  onChange={e => setNewTransaction({ ...newTransaction, note: e.target.value })}
-                  style={{ resize: 'none', fontFamily: 'inherit' }}
-                />
-              </div>
-
-              <div style={{ display: 'flex', gap: '1rem', marginTop: '1rem', justifyContent: 'flex-end' }}>
-                <button
-                  type="button"
-                  className="btn btn-outline"
-                  style={{ background: 'var(--bg-glass)' }}
-                  onClick={() => { setShowModal(false); setProductSearch(''); }}
-                >
-                  Hủy Bỏ
-                </button>
-                <button type="submit" className="btn btn-primary">
-                  Xác Nhận Tạo Giao Dịch
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>,
-        document.body
-      )}
 
       {/* SAGA ORCHESTRATION INSPECTION MODAL */}
       {sagaModalOpen && ReactDOM.createPortal(
