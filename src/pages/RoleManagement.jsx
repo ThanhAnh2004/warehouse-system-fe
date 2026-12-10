@@ -28,7 +28,7 @@ const CATEGORY_NAMES = {
   roles: 'QUẢN LÝ VAI TRÒ & PHÂN QUYỀN',
   products: 'QUẢN LÝ DANH MỤC SẢN PHẨM',
   stock: 'QUẢN LÝ TỒN KHO THỰC TẾ',
-  orders: 'QUẢN LÝ ĐƠN HÀNG & SOẠN HÀNG (CỬA 02)',
+  orders: 'QUẢN LÝ ĐƠN HÀNG (CỬA 02)',
   procurement: 'MUA HÀNG & NHÀ CUNG CẤP (CỬA 01)',
   transactions: 'LỊCH SỬ GIAO DỊCH KHO',
   adjustments: 'KIỂM KÊ & ĐIỀU CHỈNH KHO',
@@ -39,17 +39,14 @@ const CATEGORY_NAMES = {
   system: 'GIÁM SÁT HỆ THỐNG & MESSAGE BUS',
 };
 
-const isRootAdminRole = (roleObj) => {
+const isRootAdminRole = (roleObj, allRoles = []) => {
   if (!roleObj) return false;
   if (roleObj.isSystemAdmin) return true;
+  if (Array.isArray(allRoles) && allRoles.some((r) => r.isSystemAdmin)) {
+    return false;
+  }
   const normalized = (roleObj.name || '').trim().toLowerCase();
   return normalized === 'admin' || normalized === 'quản trị viên';
-};
-
-const isBuiltInProtectedRole = (roleObj) => {
-  if (!roleObj) return false;
-  if (isRootAdminRole(roleObj)) return true;
-  return ['Manager', 'Staff', 'Quản lý kho', 'Nhân viên kho'].includes(roleObj.name);
 };
 
 const RoleManagement = () => {
@@ -135,7 +132,7 @@ const RoleManagement = () => {
   };
 
   const handlePermissionToggle = (key) => {
-    if (isRootAdminRole(selectedRole) || !canManage) return;
+    if (isRootAdminRole(selectedRole, roles) || !canManage) return;
 
     if (selectedPermissions.includes(key)) {
       setSelectedPermissions(selectedPermissions.filter((k) => k !== key));
@@ -145,12 +142,12 @@ const RoleManagement = () => {
   };
 
   const handleSelectAll = () => {
-    if (isRootAdminRole(selectedRole) || !canManage) return;
+    if (isRootAdminRole(selectedRole, roles) || !canManage) return;
     setSelectedPermissions(permissions.map((p) => p.key));
   };
 
   const handleDeselectAll = () => {
-    if (isRootAdminRole(selectedRole) || !canManage) return;
+    if (isRootAdminRole(selectedRole, roles) || !canManage) return;
     setSelectedPermissions([]);
   };
 
@@ -162,7 +159,7 @@ const RoleManagement = () => {
 
   const handleSave = async () => {
     if (!selectedRole || !canManage) return;
-    if (isRootAdminRole(selectedRole)) {
+    if (isRootAdminRole(selectedRole, roles)) {
       showAlert('Không thể thay đổi quyền hạn của Quản trị viên hệ thống.');
       return;
     }
@@ -296,14 +293,14 @@ const RoleManagement = () => {
   };
 
   const requestDeleteRole = async (role) => {
-    if (isRootAdminRole(role)) {
+    if (isRootAdminRole(role, roles)) {
       showAlert('Không thể xóa vai trò Quản trị viên hệ thống.', 'warning');
       return;
     }
 
     const assignedCount = role.userCount || 0;
     if (assignedCount > 0) {
-      const otherRoles = roles.filter((r) => r.name !== role.name && !isRootAdminRole(r));
+      const otherRoles = roles.filter((r) => r.name !== role.name && !isRootAdminRole(r, roles));
       const fallbackList = otherRoles.length > 0 ? otherRoles : roles.filter((r) => r.name !== role.name);
       setReassignTargetRole(fallbackList[0]?.name || '');
       setDeletingRoleObj(role);
@@ -366,7 +363,7 @@ const RoleManagement = () => {
   }
 
   const groupedPermissions = getGroupedPermissions();
-  const isAdminRole = isRootAdminRole(selectedRole);
+  const isAdminRole = isRootAdminRole(selectedRole, roles);
 
   const modalBackdropStyle = {
     position: 'fixed',
@@ -392,7 +389,7 @@ const RoleManagement = () => {
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem' }}>
           <Shield size={34} className="header-icon" color="var(--accent-primary)" />
           <div>
-            <h2 className="text-title" style={{ margin: 0 }}>Cấu Hình Phân Quyền &amp; Vai Trò (RBAC Matrix)</h2>
+            <h2 className="text-title" style={{ margin: 0 }}>Cấu Hình Phân Quyền &amp; Vai Trò</h2>
             <p className="text-subtitle" style={{ fontSize: '0.88rem', marginTop: '0.25rem', marginBottom: 0 }}>
               Quản lý thêm, sửa, xóa vai trò &amp; phân bổ quyền hạn chi tiết cho từng vai trò trong hệ thống kho
             </p>
@@ -464,8 +461,7 @@ const RoleManagement = () => {
             <div className="role-list" style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', marginTop: 0 }}>
               {roles.map((role) => {
                 const isActive = selectedRole?.name === role.name;
-                const isRootAdmin = isRootAdminRole(role);
-                const isBuiltInRole = isBuiltInProtectedRole(role);
+                const isRootAdmin = isRootAdminRole(role, roles);
                 return (
                   <div
                     key={role.name}
@@ -516,7 +512,7 @@ const RoleManagement = () => {
                           >
                             <Edit size={13} color="var(--accent-primary)" />
                           </button>
-                          {!isBuiltInRole && (
+                          {!isRootAdmin && (
                             <button
                               type="button"
                               className="btn btn-outline"
@@ -610,7 +606,7 @@ const RoleManagement = () => {
                               padding: '0.85rem',
                               borderRadius: '8px',
                               border: isChecked ? '2px solid var(--accent-primary)' : '1px solid var(--border-color)',
-                              background: isChecked ? 'rgba(99, 102, 241, 0.08)' : 'var(--bg-card)',
+                              background: isChecked ? 'rgba(99, 102, 241, 0.08)' : 'var(--bg-secondary)',
                               cursor: (isAdminRole || !canManage) ? 'not-allowed' : 'pointer',
                               display: 'flex',
                               gap: '0.65rem',
@@ -679,19 +675,14 @@ const RoleManagement = () => {
               </thead>
               <tbody>
                 {roles.map((r) => {
-                  const isRootAdmin = isRootAdminRole(r);
-                  const isBuiltInRole = isBuiltInProtectedRole(r);
+                  const isRootAdmin = isRootAdminRole(r, roles);
                   return (
                     <tr key={r.name}>
                       <td>
                         <strong style={{ color: 'var(--text-primary)', fontSize: '0.95rem' }}>{r.name}</strong>
                         {isRootAdmin ? (
                           <span className="badge badge-primary" style={{ marginLeft: '6px', fontSize: '0.7rem' }}>
-                            Toàn Quyền System
-                          </span>
-                        ) : isBuiltInRole ? (
-                          <span className="badge badge-outline" style={{ marginLeft: '6px', fontSize: '0.7rem' }}>
-                            Mặc định
+                            Toàn Quyền Hệ Thống
                           </span>
                         ) : null}
                       </td>
@@ -731,7 +722,7 @@ const RoleManagement = () => {
                             </button>
                           )}
 
-                          {canManage && !isBuiltInRole && (
+                          {canManage && !isRootAdmin && (
                             <button
                               type="button"
                               className="btn btn-outline"
@@ -894,7 +885,7 @@ const RoleManagement = () => {
                   value={editRoleName}
                   onChange={(e) => setEditRoleName(e.target.value)}
                 />
-                {isRootAdminRole(editingRole) && (
+                {isRootAdminRole(editingRole, roles) && (
                   <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '4px' }}>
                     ℹ️ Vai trò quản trị tối cao: bạn có thể đổi tên và mô tả, toàn quyền hệ thống vẫn được bảo toàn.
                   </div>
