@@ -6,7 +6,7 @@ import { AuthContext } from '../context/AuthContext';
 import {
   Plus, Search, Download, Calendar, ChevronDown, ChevronUp, ChevronRight,
   FileText, ArrowRight, ArrowDownCircle, ArrowUpCircle, Repeat, SlidersHorizontal, Info, X,
-  Activity, ShieldCheck, AlertCircle, CheckCircle2
+  Activity, ShieldCheck, AlertCircle, CheckCircle2, Copy, Check
 } from 'lucide-react';
 
 const PAGE_SIZE = 10;
@@ -17,6 +17,86 @@ const TX_TYPES = [
   { key: 'TRANSFER', label: 'Điều Chuyển Kệ (Transfer)', badge: 'badge-primary', Icon: Repeat },
   { key: 'ADJUSTMENT', label: 'Kiểm Kê / Điều Chỉnh (Adjustment)', badge: 'badge-warning', Icon: SlidersHorizontal },
 ];
+
+const TX_PREFIX_MAP = {
+  INBOUND: 'NK',
+  OUTBOUND: 'XK',
+  TRANSFER: 'DC',
+  ADJUSTMENT: 'KK',
+};
+
+const TX_TYPE_LABEL_VI = {
+  INBOUND: 'Nhập kho',
+  OUTBOUND: 'Xuất kho',
+  TRANSFER: 'Điều chuyển kệ',
+  ADJUSTMENT: 'Kiểm kê / Điều chỉnh',
+};
+
+const PROGRESS_STATUS_VI = {
+  COMPLETED: { label: 'Hoàn thành', color: 'var(--success)', bg: 'var(--success-light)' },
+  COMPENSATED: { label: 'Đã hoàn tác', color: 'var(--warning)', bg: 'var(--warning-light)' },
+  FAILED: { label: 'Thất bại', color: 'var(--danger)', bg: 'var(--danger-light)' },
+  IN_PROGRESS: { label: 'Đang xử lý', color: 'var(--accent-primary)', bg: 'var(--accent-light)' },
+};
+
+const STEP_LABELS_VI = {
+  INITIAL: 'Khởi tạo giao dịch',
+  STOCK_INCREMENT_ACID: 'Cập nhật nhập tồn kho',
+  STOCK_DECREMENT_ACID: 'Cập nhật xuất tồn kho',
+  STOCK_RELOCATION_ACID: 'Điều chuyển vị trí kệ',
+  STOCK_PUTAWAY_ACID: 'Phân bổ hàng lên kệ',
+  STOCK_ADJUSTMENT_ACID: 'Điều chỉnh số liệu kiểm kê',
+  ACID_EXECUTION: 'Thực thi cập nhật tồn kho',
+  COMPLETED: 'Hoàn tất giao dịch',
+  'COMPLETED (ACID)': 'Hoàn tất giao dịch',
+};
+
+const STEP_STATUS_VI = {
+  SUCCESS: { label: 'Thành công', bg: '#059669', color: '#ffffff', border: 'var(--success)' },
+  COMPENSATED: { label: 'Đã hoàn tác', bg: '#d97706', color: '#ffffff', border: 'var(--warning)' },
+  FAILED: { label: 'Thất bại', bg: '#dc2626', color: '#ffffff', border: 'var(--danger)' },
+};
+
+const formatTransactionCode = (tx) => {
+  if (!tx?.id) return '-';
+  const prefix = TX_PREFIX_MAP[tx.type] || 'GD';
+  const d = tx.createdAt ? new Date(tx.createdAt) : null;
+  const datePart =
+    d && !Number.isNaN(d.getTime())
+      ? `${String(d.getFullYear()).slice(-2)}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`
+      : '';
+  const shortHash = String(tx.id).replace(/-/g, '').slice(0, 6).toUpperCase();
+  return datePart ? `${prefix}-${datePart}-${shortHash}` : `${prefix}-${shortHash}`;
+};
+
+const formatCreatedBy = (raw) => {
+  const val = (raw || '').trim();
+  if (!val) return 'Quản trị viên';
+  const lower = val.toLowerCase();
+  if (lower === 'system') return 'Hệ thống tự động';
+  if (lower === 'seed') return 'Dữ liệu khởi tạo';
+  if (lower === 'procurement') return 'Bộ phận thu mua';
+  if (lower === 'order-saga') return 'Hệ thống đơn hàng';
+  return val;
+};
+
+const formatStepTitle = (step) => {
+  if (!step) return 'Bước xử lý';
+  return STEP_LABELS_VI[step] || step.replace(/_/g, ' ');
+};
+
+const formatStepAction = (action) => {
+  if (!action) return '';
+  return String(action)
+    .replace(/\[INBOUND\]/g, 'Nhập kho')
+    .replace(/\[OUTBOUND\]/g, 'Xuất kho')
+    .replace(/\[TRANSFER\]/g, 'Điều chuyển kệ')
+    .replace(/\[ADJUSTMENT\]/g, 'Kiểm kê / Điều chỉnh')
+    .replace(/Kệ \[DEFAULT_WAREHOUSE\]/g, 'Hàng chờ phân kệ')
+    .replace(/\[DEFAULT_WAREHOUSE\]/g, 'Hàng chờ phân kệ')
+    .replace(/nguyên khối \(ACID Transaction Committed\)\.?/gi, 'và đã được ghi nhận vào sổ kho.')
+    .replace(/trong 1 Database Transaction nguyên khối/gi, 'và ghi nhận vào sổ cái giao dịch');
+};
 
 const fmtVND = (n) => new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(n || 0);
 
@@ -32,10 +112,12 @@ const Transactions = () => {
   const [datePreset, setDatePreset] = useState('ALL');
   const [expandedTxId, setExpandedTxId] = useState(null);
 
-  // Saga Inspection Modal State
-  const [selectedSaga, setSelectedSaga] = useState(null);
-  const [sagaModalOpen, setSagaModalOpen] = useState(false);
-  const [sagaLoading, setSagaLoading] = useState(false);
+  // Transaction Progress Modal State
+  const [selectedProgress, setSelectedProgress] = useState(null);
+  const [selectedProgressTx, setSelectedProgressTx] = useState(null);
+  const [progressModalOpen, setProgressModalOpen] = useState(false);
+  const [progressLoading, setProgressLoading] = useState(false);
+  const [copiedTxId, setCopiedTxId] = useState(null);
 
   const [counts, setCounts] = useState({});
   const [countsLoading, setCountsLoading] = useState(true);
@@ -45,7 +127,7 @@ const Transactions = () => {
 
   // Lock body scroll when modal is active
   useEffect(() => {
-    if (sagaModalOpen) {
+    if (progressModalOpen) {
       document.body.style.overflow = 'hidden';
     } else {
       document.body.style.overflow = 'auto';
@@ -53,7 +135,7 @@ const Transactions = () => {
     return () => {
       document.body.style.overflow = 'auto';
     };
-  }, [sagaModalOpen]);
+  }, [progressModalOpen]);
 
   const modalBackdropStyle = {
     position: 'fixed',
@@ -63,9 +145,9 @@ const Transactions = () => {
     left: 0,
     width: '100vw',
     height: '100vh',
-    background: 'rgba(15, 23, 42, 0.75)',
-    backdropFilter: 'blur(8px)',
-    WebkitBackdropFilter: 'blur(8px)',
+    background: 'rgba(15, 23, 42, 0.58)',
+    backdropFilter: 'blur(6px)',
+    WebkitBackdropFilter: 'blur(6px)',
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
@@ -129,7 +211,7 @@ const Transactions = () => {
         return;
       }
 
-      const headers = ['Mã Giao Dịch', 'Loại Giao Dịch', 'Tên Sản Phẩm', 'Mã SKU', 'Số Lượng', 'Đơn Giá (VNĐ)', 'Tổng Giá Trị (VNĐ)', 'Trạng Thái', 'Thời Gian', 'Ghi Chú'];
+      const headers = ['Mã Giao Dịch', 'Loại Giao Dịch', 'Tên Sản Phẩm', 'Mã SKU', 'Số Lượng', 'Đơn Giá (VNĐ)', 'Tổng Giá Trị (VNĐ)', 'Trạng Thái', 'Người Tạo', 'Thời Gian', 'Ghi Chú'];
       const rows = list.map(t => {
         const prod = productMap[t.productId];
         const unitPrice = (t.unitPrice && Number(t.unitPrice) > 0) ? Number(t.unitPrice) : (prod?.price || 0);
@@ -138,14 +220,15 @@ const Transactions = () => {
         const totalVal = Math.abs(t.quantity * unitPrice);
         const dateStr = new Date(t.createdAt).toLocaleString('vi-VN');
         return [
-          `"${t.id}"`,
-          `"${t.type}"`,
+          `"${formatTransactionCode(t)}"`,
+          `"${TX_TYPE_LABEL_VI[t.type] || t.type}"`,
           `"${prodName.replace(/"/g, '""')}"`,
           `"${prodSku.replace(/"/g, '""')}"`,
           t.quantity,
           unitPrice,
           totalVal,
-          `"${t.status}"`,
+          `"${t.status === 'COMPLETED' ? 'Hoàn thành' : t.status}"`,
+          `"${formatCreatedBy(t.createdBy).replace(/"/g, '""')}"`,
           `"${dateStr}"`,
           `"${(t.note || '').replace(/"/g, '""')}"`
         ];
@@ -164,18 +247,29 @@ const Transactions = () => {
     }
   };
 
-  const handleViewSaga = async (txId) => {
-    setSagaLoading(true);
-    setSagaModalOpen(true);
-    setSelectedSaga(null);
+  const handleViewProgress = async (tx) => {
+    setProgressLoading(true);
+    setProgressModalOpen(true);
+    setSelectedProgress(null);
+    setSelectedProgressTx(tx);
     try {
-      const res = await apiClient.get(`/transactions/${txId}/saga`);
-      setSelectedSaga(res.data);
+      const res = await apiClient.get(`/transactions/${tx.id}/saga`);
+      setSelectedProgress(res.data);
     } catch (err) {
-      console.error('Failed to fetch saga:', err);
+      console.error('Failed to fetch transaction progress:', err);
     } finally {
-      setSagaLoading(false);
+      setProgressLoading(false);
     }
+  };
+
+  const handleCopyCode = (e, tx) => {
+    e.stopPropagation();
+    const code = formatTransactionCode(tx);
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(code).catch(() => {});
+    }
+    setCopiedTxId(tx.id);
+    setTimeout(() => setCopiedTxId((prev) => (prev === tx.id ? null : prev)), 1500);
   };
 
 
@@ -302,7 +396,7 @@ const Transactions = () => {
             <Search size={18} color="var(--text-secondary)" />
             <input
               type="text"
-              placeholder="Tìm kiếm giao dịch theo tên, SKU, ghi chú..."
+              placeholder="Tìm kiếm theo mã giao dịch, tên sản phẩm, SKU, người tạo, ghi chú..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
@@ -462,13 +556,48 @@ const Transactions = () => {
                                       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1.2rem', alignItems: 'center' }}>
                                         <div>
                                           <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', textTransform: 'uppercase', fontWeight: 600 }}>
-                                            Mã Giao Dịch (ID)
+                                            Mã Giao Dịch
                                           </div>
-                                          <div style={{ fontSize: '0.85rem', fontWeight: 700, fontFamily: 'monospace', color: 'var(--accent-primary)', marginTop: '0.2rem' }}>
-                                            {tx.id}
+                                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', marginTop: '0.3rem' }}>
+                                            <span
+                                              title={`ID đầy đủ: ${tx.id}`}
+                                              style={{
+                                                display: 'inline-flex',
+                                                alignItems: 'center',
+                                                padding: '0.2rem 0.6rem',
+                                                borderRadius: '8px',
+                                                background: 'var(--accent-light)',
+                                                color: 'var(--accent-primary)',
+                                                fontSize: '0.88rem',
+                                                fontWeight: 700,
+                                                fontFamily: 'monospace',
+                                                letterSpacing: '0.02em',
+                                              }}
+                                            >
+                                              {formatTransactionCode(tx)}
+                                            </span>
+                                            <button
+                                              type="button"
+                                              title="Sao chép mã giao dịch"
+                                              onClick={(e) => handleCopyCode(e, tx)}
+                                              style={{
+                                                display: 'inline-flex',
+                                                alignItems: 'center',
+                                                justifyContent: 'center',
+                                                width: '26px',
+                                                height: '26px',
+                                                borderRadius: '6px',
+                                                border: '1px solid var(--border-color)',
+                                                background: 'var(--bg-secondary)',
+                                                color: copiedTxId === tx.id ? 'var(--success)' : 'var(--text-secondary)',
+                                                cursor: 'pointer',
+                                              }}
+                                            >
+                                              {copiedTxId === tx.id ? <Check size={13} /> : <Copy size={13} />}
+                                            </button>
                                           </div>
-                                          <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '0.4rem' }}>
-                                            Người tạo: <b>{tx.createdBy || 'Quản trị viên'}</b>
+                                          <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginTop: '0.45rem' }}>
+                                            Người tạo: <b style={{ color: 'var(--text-primary)' }}>{formatCreatedBy(tx.createdBy)}</b>
                                           </div>
                                         </div>
 
@@ -508,28 +637,28 @@ const Transactions = () => {
                                           <button
                                             className="btn btn-outline"
                                             style={{
-                                              padding: '0.4rem 0.8rem',
+                                              padding: '0.4rem 0.85rem',
                                               fontSize: '0.8rem',
                                               display: 'flex',
                                               alignItems: 'center',
                                               gap: '0.35rem',
                                               borderColor: 'var(--accent-primary)',
                                               color: 'var(--accent-primary)',
-                                              background: 'rgba(59, 130, 246, 0.08)',
+                                              background: 'var(--accent-light)',
                                             }}
                                             onClick={(e) => {
                                               e.stopPropagation();
-                                              handleViewSaga(tx.id);
+                                              handleViewProgress(tx);
                                             }}
                                           >
-                                            <Activity size={14} /> Tiến Trình Saga
+                                            <Activity size={14} /> Tiến Trình
                                           </button>
                                           <button
                                             className="btn btn-outline"
                                             style={{ padding: '0.4rem 0.8rem', fontSize: '0.8rem' }}
                                             onClick={(e) => {
                                               e.stopPropagation();
-                                              showAlert(`In phiếu giao dịch:\nMã ID: ${tx.id}\nSản phẩm: ${displayName}\nSố lượng: ${tx.quantity} ${displayUnit}\nThời gian: ${new Date(tx.createdAt).toLocaleString('vi-VN')}`);
+                                              showAlert(`In phiếu giao dịch:\nMã giao dịch: ${formatTransactionCode(tx)}\nNgười tạo: ${formatCreatedBy(tx.createdBy)}\nSản phẩm: ${displayName}\nSố lượng: ${tx.quantity} ${displayUnit}\nThời gian: ${new Date(tx.createdAt).toLocaleString('vi-VN')}`);
                                             }}
                                           >
                                             <FileText size={14} /> In Phiếu Giao Dịch
@@ -577,160 +706,214 @@ const Transactions = () => {
         })}
       </div>
 
-      {/* SAGA ORCHESTRATION INSPECTION MODAL */}
-      {sagaModalOpen && ReactDOM.createPortal(
-        <div style={modalBackdropStyle} onClick={() => setSagaModalOpen(false)}>
+      {/* TRANSACTION PROGRESS MODAL */}
+      {progressModalOpen && ReactDOM.createPortal(
+        <div style={modalBackdropStyle} onClick={() => setProgressModalOpen(false)}>
           <div
-            className="glass-card animate-scale-up"
+            className="animate-scale-up"
             style={{
               width: '100%',
               maxWidth: '680px',
               maxHeight: '90vh',
               overflowY: 'auto',
               padding: '1.75rem',
-              background: 'var(--bg-card, #1e293b)',
-              borderRadius: '16px',
-              border: '1px solid var(--border-color, #334155)',
-              boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.5)',
+              background: 'var(--bg-secondary)',
+              color: 'var(--text-primary)',
+              borderRadius: '18px',
+              border: '1px solid var(--border-color)',
+              boxShadow: '0 25px 50px -12px rgba(15, 23, 42, 0.35)',
             }}
             onClick={(e) => e.stopPropagation()}
           >
             {/* Modal Header */}
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem', borderBottom: '1px solid var(--border-color, #334155)', paddingBottom: '1rem' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
-                <div style={{ padding: '0.5rem', borderRadius: '10px', background: 'rgba(59, 130, 246, 0.15)', color: '#3b82f6' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '1rem', marginBottom: '1.25rem', borderBottom: '1px solid var(--border-color)', paddingBottom: '1rem' }}>
+              <div style={{ display: 'flex', alignItems: 'flex-start', gap: '0.75rem' }}>
+                <div style={{ padding: '0.55rem', borderRadius: '12px', background: 'var(--accent-light)', color: 'var(--accent-primary)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
                   <Activity size={20} />
                 </div>
                 <div>
-                  <h3 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 700 }}>Tiến Trình Saga Orchestrator</h3>
-                  <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-                    Nhật ký điều phối giao dịch phân tán & bù trừ tự động
+                  <span style={{ display: 'inline-block', fontSize: '0.68rem', fontWeight: 700, letterSpacing: '0.06em', textTransform: 'uppercase', padding: '0.18rem 0.55rem', borderRadius: '999px', background: 'var(--accent-light)', color: 'var(--accent-primary)', marginBottom: '0.35rem' }}>
+                    Tiến Trình Giao Dịch
+                  </span>
+                  <h3 style={{ margin: 0, fontSize: '1.18rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+                    Tiến Trình Xử Lý Giao Dịch
+                  </h3>
+                  <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginTop: '0.2rem' }}>
+                    {selectedProgressTx ? (
+                      <>
+                        Mã giao dịch: <strong style={{ color: 'var(--text-primary)', fontFamily: 'monospace' }}>{formatTransactionCode(selectedProgressTx)}</strong>
+                        {selectedProgressTx.productName ? ` · ${selectedProgressTx.productName}` : ''}
+                      </>
+                    ) : (
+                      'Nhật ký các bước xử lý và ghi nhận tồn kho'
+                    )}
                   </div>
                 </div>
               </div>
               <button
                 type="button"
-                className="btn-icon"
-                onClick={() => setSagaModalOpen(false)}
-                style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--text-secondary)' }}
+                aria-label="Đóng"
+                onClick={() => setProgressModalOpen(false)}
+                style={{
+                  width: '34px',
+                  height: '34px',
+                  borderRadius: '10px',
+                  background: 'var(--bg-primary)',
+                  border: '1px solid var(--border-color)',
+                  cursor: 'pointer',
+                  color: 'var(--text-secondary)',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  flexShrink: 0,
+                }}
               >
-                <X size={20} />
+                <X size={18} />
               </button>
             </div>
 
             {/* Modal Body */}
-            {sagaLoading ? (
-              <div style={{ textAlign: 'center', padding: '3rem 1rem', color: 'var(--text-secondary)' }}>
-                Đang truy vấn trạng thái Saga từ Transaction Service...
+            {progressLoading ? (
+              <div style={{ textAlign: 'center', padding: '3rem 1rem', color: 'var(--text-secondary)', fontSize: '0.9rem' }}>
+                Đang tải nhật ký tiến trình giao dịch...
               </div>
-            ) : !selectedSaga ? (
+            ) : !selectedProgress ? (
               <div style={{ textAlign: 'center', padding: '2.5rem 1rem' }}>
-                <AlertCircle size={40} color="#f59e0b" style={{ margin: '0 auto 1rem' }} />
-                <h4 style={{ margin: '0 0 0.5rem', fontWeight: 600 }}>Không tìm thấy bản ghi Saga</h4>
+                <AlertCircle size={40} color="var(--warning)" style={{ margin: '0 auto 1rem' }} />
+                <h4 style={{ margin: '0 0 0.5rem', fontWeight: 700, color: 'var(--text-primary)' }}>Không tìm thấy nhật ký tiến trình</h4>
                 <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
-                  Giao dịch này được tạo trước khi tích hợp Saga Pattern hoặc không có phiên điều phối tương ứng.
+                  Giao dịch này hiện chưa có dữ liệu chi tiết các bước xử lý.
                 </p>
               </div>
-            ) : (
-              <div>
-                {/* Status Badges Header */}
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '0.75rem', marginBottom: '1.25rem' }}>
-                  <div style={{ padding: '0.75rem', borderRadius: '10px', background: 'rgba(255,255,255,0.03)', border: '1px solid var(--border-color, #334155)' }}>
-                    <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', textTransform: 'uppercase', fontWeight: 600 }}>Trạng Thái Saga</div>
-                    <div style={{ marginTop: '0.25rem', fontWeight: 700, fontSize: '0.95rem', color: selectedSaga.status === 'COMPLETED' ? '#10b981' : selectedSaga.status === 'COMPENSATED' ? '#f59e0b' : '#ef4444' }}>
-                      {selectedSaga.status === 'COMPLETED' && '✅ COMPLETED'}
-                      {selectedSaga.status === 'COMPENSATED' && '🛡️ COMPENSATED (Đã Bù Trừ)'}
-                      {selectedSaga.status === 'FAILED' && '❌ FAILED'}
-                      {selectedSaga.status === 'IN_PROGRESS' && '⏳ IN_PROGRESS'}
-                    </div>
-                  </div>
+            ) : (() => {
+              const statusMeta = PROGRESS_STATUS_VI[selectedProgress.status] || {
+                label: selectedProgress.status || 'Không xác định',
+                color: 'var(--text-primary)',
+                bg: 'var(--bg-primary)',
+              };
+              const txTypeLabel = TX_TYPE_LABEL_VI[selectedProgress.sagaType] || selectedProgress.sagaType || '-';
+              const shortCode = selectedProgressTx
+                ? formatTransactionCode(selectedProgressTx)
+                : `GD-${String(selectedProgress.transactionId || selectedProgress.id || '').replace(/-/g, '').slice(0, 6).toUpperCase()}`;
 
-                  <div style={{ padding: '0.75rem', borderRadius: '10px', background: 'rgba(255,255,255,0.03)', border: '1px solid var(--border-color, #334155)' }}>
-                    <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', textTransform: 'uppercase', fontWeight: 600 }}>Loại Nghiệp Vụ</div>
-                    <div style={{ marginTop: '0.25rem', fontWeight: 700, fontSize: '0.95rem' }}>
-                      {selectedSaga.sagaType}
-                    </div>
-                  </div>
-
-                  <div style={{ padding: '0.75rem', borderRadius: '10px', background: 'rgba(255,255,255,0.03)', border: '1px solid var(--border-color, #334155)' }}>
-                    <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', textTransform: 'uppercase', fontWeight: 600 }}>Bước Hiện Tại</div>
-                    <div style={{ marginTop: '0.25rem', fontWeight: 700, fontSize: '0.95rem', fontFamily: 'monospace' }}>
-                      {selectedSaga.currentStep}
-                    </div>
-                  </div>
-                </div>
-
-                {/* Error Banner if any */}
-                {selectedSaga.errorMessage && (
-                  <div style={{ padding: '0.85rem', borderRadius: '8px', background: 'rgba(239, 68, 68, 0.1)', border: '1px solid rgba(239, 68, 68, 0.3)', color: '#fca5a5', fontSize: '0.85rem', marginBottom: '1.25rem' }}>
-                    <b>Thông báo lỗi / Bù trừ:</b> {selectedSaga.errorMessage}
-                  </div>
-                )}
-
-                {/* Step Logs Timeline */}
+              return (
                 <div>
-                  <h4 style={{ margin: '0 0 0.85rem', fontSize: '0.95rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                    <ShieldCheck size={16} color="#3b82f6" /> Lịch Sử Thực Thi Từng Bước (Step Logs)
-                  </h4>
+                  {/* Status Summary Cards */}
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '0.75rem', marginBottom: '1.25rem' }}>
+                    <div style={{ padding: '0.85rem 1rem', borderRadius: '12px', background: 'var(--bg-primary)', border: '1px solid var(--border-color)' }}>
+                      <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', textTransform: 'uppercase', fontWeight: 700, letterSpacing: '0.04em' }}>
+                        Trạng Thái
+                      </div>
+                      <div style={{ marginTop: '0.35rem', fontWeight: 700, fontSize: '0.95rem', color: statusMeta.color, display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
+                        <CheckCircle2 size={16} />
+                        {statusMeta.label}
+                      </div>
+                    </div>
 
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
-                    {(selectedSaga.stepLogs || []).map((log, idx) => (
-                      <div
-                        key={idx}
-                        style={{
-                          padding: '0.85rem 1rem',
-                          borderRadius: '10px',
-                          background: log.status === 'FAILED' ? 'rgba(239, 68, 68, 0.08)' : log.status === 'COMPENSATED' ? 'rgba(245, 158, 11, 0.08)' : 'rgba(16, 185, 129, 0.08)',
-                          border: `1px solid ${log.status === 'FAILED' ? 'rgba(239, 68, 68, 0.3)' : log.status === 'COMPENSATED' ? 'rgba(245, 158, 11, 0.3)' : 'rgba(16, 185, 129, 0.3)'}`,
-                          display: 'flex',
-                          flexDirection: 'column',
-                          gap: '0.35rem',
-                        }}
-                      >
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                          <span style={{ fontWeight: 700, fontSize: '0.85rem', fontFamily: 'monospace' }}>
-                            Bước {idx + 1}: [{log.step}]
-                          </span>
-                          <span
+                    <div style={{ padding: '0.85rem 1rem', borderRadius: '12px', background: 'var(--bg-primary)', border: '1px solid var(--border-color)' }}>
+                      <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', textTransform: 'uppercase', fontWeight: 700, letterSpacing: '0.04em' }}>
+                        Loại Nghiệp Vụ
+                      </div>
+                      <div style={{ marginTop: '0.35rem', fontWeight: 700, fontSize: '0.95rem', color: 'var(--text-primary)' }}>
+                        {txTypeLabel}
+                      </div>
+                    </div>
+
+                    <div style={{ padding: '0.85rem 1rem', borderRadius: '12px', background: 'var(--bg-primary)', border: '1px solid var(--border-color)' }}>
+                      <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', textTransform: 'uppercase', fontWeight: 700, letterSpacing: '0.04em' }}>
+                        Bước Hiện Tại
+                      </div>
+                      <div style={{ marginTop: '0.35rem', fontWeight: 700, fontSize: '0.92rem', color: 'var(--text-primary)' }}>
+                        {formatStepTitle(selectedProgress.currentStep)}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Error Banner if any */}
+                  {selectedProgress.errorMessage && (
+                    <div style={{ padding: '0.85rem 1rem', borderRadius: '10px', background: 'var(--danger-light)', border: '1px solid var(--danger)', color: 'var(--danger)', fontSize: '0.85rem', marginBottom: '1.25rem' }}>
+                      <b>Thông báo lỗi / Hoàn tác:</b> {selectedProgress.errorMessage}
+                    </div>
+                  )}
+
+                  {/* Step Logs Timeline */}
+                  <div>
+                    <h4 style={{ margin: '0 0 0.85rem', fontSize: '0.95rem', fontWeight: 700, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                      <ShieldCheck size={17} color="var(--accent-primary)" /> Lịch Sử Thực Thi Từng Bước
+                    </h4>
+
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.7rem' }}>
+                      {(selectedProgress.stepLogs || []).map((log, idx) => {
+                        const stepBadge = STEP_STATUS_VI[log.status] || {
+                          label: log.status || 'Hoàn tất',
+                          bg: '#2563eb',
+                          color: '#ffffff',
+                          border: 'var(--accent-primary)',
+                        };
+
+                        return (
+                          <div
+                            key={idx}
                             style={{
-                              fontSize: '0.75rem',
-                              fontWeight: 700,
-                              padding: '2px 8px',
-                              borderRadius: '4px',
-                              background: log.status === 'SUCCESS' ? '#10b981' : log.status === 'COMPENSATED' ? '#f59e0b' : '#ef4444',
-                              color: '#fff',
+                              padding: '0.9rem 1rem',
+                              borderRadius: '12px',
+                              background: 'var(--bg-primary)',
+                              border: '1px solid var(--border-color)',
+                              borderLeft: `4px solid ${stepBadge.border}`,
+                              display: 'flex',
+                              flexDirection: 'column',
+                              gap: '0.35rem',
                             }}
                           >
-                            {log.status}
-                          </span>
-                        </div>
-                        <div style={{ fontSize: '0.85rem', color: 'var(--text-primary)' }}>
-                          {log.action}
-                        </div>
-                        {log.error && (
-                          <div style={{ fontSize: '0.8rem', color: '#ef4444', fontStyle: 'italic' }}>
-                            Lỗi: {log.error}
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+                              <span style={{ fontWeight: 700, fontSize: '0.9rem', color: 'var(--text-primary)' }}>
+                                Bước {idx + 1}: {formatStepTitle(log.step)}
+                              </span>
+                              <span
+                                style={{
+                                  fontSize: '0.72rem',
+                                  fontWeight: 700,
+                                  padding: '3px 9px',
+                                  borderRadius: '999px',
+                                  background: stepBadge.bg,
+                                  color: stepBadge.color,
+                                }}
+                              >
+                                {stepBadge.label}
+                              </span>
+                            </div>
+                            <div style={{ fontSize: '0.86rem', color: 'var(--text-primary)', lineHeight: 1.5 }}>
+                              {formatStepAction(log.action)}
+                            </div>
+                            {log.error && (
+                              <div style={{ fontSize: '0.8rem', color: 'var(--danger)', fontStyle: 'italic' }}>
+                                Lỗi: {log.error}
+                              </div>
+                            )}
+                            <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+                              Thời gian: {new Date(log.timestamp).toLocaleString('vi-VN')}
+                            </div>
                           </div>
-                        )}
-                        <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)' }}>
-                          Thời gian: {new Date(log.timestamp).toLocaleString('vi-VN')}
-                        </div>
-                      </div>
-                    ))}
+                        );
+                      })}
+                    </div>
                   </div>
-                </div>
 
-                {/* Saga Details Footer */}
-                <div style={{ marginTop: '1.25rem', paddingTop: '1rem', borderTop: '1px solid var(--border-color, #334155)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', fontFamily: 'monospace' }}>
-                    Saga ID: {selectedSaga.id}
+                  {/* Progress Details Footer */}
+                  <div style={{ marginTop: '1.25rem', paddingTop: '1rem', borderTop: '1px solid var(--border-color)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem', flexWrap: 'wrap' }}>
+                    <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                      Mã giao dịch: <strong style={{ color: 'var(--text-primary)', fontFamily: 'monospace' }}>{shortCode}</strong>
+                      {selectedProgressTx ? (
+                        <> · Người tạo: <strong style={{ color: 'var(--text-primary)' }}>{formatCreatedBy(selectedProgressTx.createdBy)}</strong></>
+                      ) : null}
+                    </div>
+                    <button className="btn btn-primary" onClick={() => setProgressModalOpen(false)} style={{ padding: '0.45rem 1.35rem', fontSize: '0.85rem' }}>
+                      Đóng
+                    </button>
                   </div>
-                  <button className="btn btn-primary" onClick={() => setSagaModalOpen(false)} style={{ padding: '0.4rem 1.2rem', fontSize: '0.85rem' }}>
-                    Đóng
-                  </button>
                 </div>
-              </div>
-            )}
+              );
+            })()}
           </div>
         </div>,
         document.body
