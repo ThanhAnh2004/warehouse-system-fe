@@ -8,17 +8,10 @@ import {
   Plus,
   Search,
   CheckCircle2,
-  Clock,
-  PackageCheck,
   Truck,
   AlertCircle,
   Eye,
-  FileCheck2,
-  Barcode,
-  Layers,
-  MapPin,
   X,
-  Sparkles,
   User,
   Phone,
   Home,
@@ -26,25 +19,49 @@ import {
   Zap,
   Trash2,
   Package,
+  Clock,
 } from 'lucide-react';
 
 const STATUS_COLORS = {
   PENDING: { label: 'Chờ xử lý', bg: '#fef3c7', text: '#b45309', border: '#fde68a' },
-  ALLOCATED: { label: 'Đã giữ tồn kho (Saga)', bg: '#dbeafe', text: '#1d4ed8', border: '#bfdbfe' },
-  PICKING: { label: 'Đang soạn hàng', bg: '#f3e8ff', text: '#7e22ce', border: '#e9d5ff' },
-  PACKED: { label: 'Đã đóng gói + Serial', bg: '#ffedd5', text: '#c2410c', border: '#fed7aa' },
-  DISPATCHED: { label: 'Đã xuất xưởng (Cửa 02)', bg: '#dcfce7', text: '#15803d', border: '#bbf7d0' },
-  CANCELLED: { label: 'Đã hủy (Nhả tồn kho)', bg: '#f1f5f9', text: '#475569', border: '#cbd5e1' },
-  OUT_OF_STOCK: { label: 'Hết hàng (Saga bù trừ)', bg: '#fee2e2', text: '#b91c1c', border: '#fecaca' },
+  ALLOCATED: { label: 'Chờ xuất kho', bg: '#dbeafe', text: '#1d4ed8', border: '#bfdbfe' },
+  PICKING: { label: 'Chờ xuất kho', bg: '#dbeafe', text: '#1d4ed8', border: '#bfdbfe' },
+  PACKED: { label: 'Chờ xuất kho', bg: '#dbeafe', text: '#1d4ed8', border: '#bfdbfe' },
+  DISPATCHED: { label: 'Đã xuất kho (Cửa 02)', bg: '#dcfce7', text: '#15803d', border: '#bbf7d0' },
+  CANCELLED: { label: 'Đã hủy', bg: '#f1f5f9', text: '#475569', border: '#cbd5e1' },
+  OUT_OF_STOCK: { label: 'Hết hàng', bg: '#fee2e2', text: '#b91c1c', border: '#fecaca' },
 };
 
-const formatVND = (amount) => {
-  return new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(amount || 0);
+const STEP_LABELS_VI = {
+  ORDER_CREATED: 'Khởi tạo đơn hàng',
+  STOCK_RESERVED: 'Giữ chỗ tồn kho',
+  SAGA_ALLOCATED: 'Xác nhận đủ hàng (Sẵn sàng xuất kho)',
+  ORDER_PACKED: 'Đã đóng gói hàng',
+  ORDER_DISPATCHED: 'Đã xuất kho (Cửa 02)',
+  SAGA_COMPENSATED: 'Hoàn trả tồn kho (Thiếu hàng)',
+  ORDER_CANCELLED: 'Hủy đơn & Hoàn trả tồn kho',
 };
+
+const isReadyForDispatch = (status) =>
+  status === 'ALLOCATED' || status === 'PICKING' || status === 'PACKED';
+
+const formatStepTitleVi = (stepCode) => STEP_LABELS_VI[stepCode] || stepCode || 'Cập nhật trạng thái';
+
+const formatStepActionVi = (action) => {
+  if (!action) return '';
+  return String(action)
+    .replace('(100% Allocated). Sinh phiếu soạn hàng.', 'và sẵn sàng xuất kho qua Cửa 02.')
+    .replace('[CẢNG A] CỬA XUẤT HÀNG (CỬA 02 - OUT)', 'Cửa Xuất Hàng (Cửa 02)')
+    .replace('Hoàn tất toàn bộ chu trình Saga.', 'Hoàn tất đơn hàng.')
+    .replace('Saga bù trừ hoàn trả', 'Hệ thống đã hoàn trả');
+};
+
+const formatVND = (amount) =>
+  new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(amount || 0);
 
 const Orders = () => {
   const { showAlert, showConfirm } = useDialog();
-  const { user, isSystemAdmin, hasPermission } = useContext(AuthContext);
+  const { isSystemAdmin, hasPermission } = useContext(AuthContext);
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -52,14 +69,12 @@ const Orders = () => {
 
   // Modals
   const [showCreateModal, setShowCreateModal] = useState(false);
-  const [showSagaModal, setShowSagaModal] = useState(false);
-  const [showPickModal, setShowPickModal] = useState(false);
+  const [showDetailModal, setShowDetailModal] = useState(false);
   const [selectedOrder, setSelectedOrder] = useState(null);
-  const [pickList, setPickList] = useState(null);
 
   // Lock body scroll when modal is active
   useEffect(() => {
-    if (showCreateModal || showSagaModal || showPickModal) {
+    if (showCreateModal || showDetailModal) {
       document.body.style.overflow = 'hidden';
     } else {
       document.body.style.overflow = 'auto';
@@ -67,7 +82,7 @@ const Orders = () => {
     return () => {
       document.body.style.overflow = 'auto';
     };
-  }, [showCreateModal, showSagaModal, showPickModal]);
+  }, [showCreateModal, showDetailModal]);
 
   // Products available for ordering
   const [availableProducts, setAvailableProducts] = useState([]);
@@ -83,11 +98,7 @@ const Orders = () => {
     items: [{ productId: '', productName: '', sku: '', quantity: 1, unitPrice: 0 }],
   });
   const [submitting, setSubmitting] = useState(false);
-  const [sagaFeedback, setSagaFeedback] = useState(null);
-
-  // Pick Item Form State
-  const [pickingItems, setPickingItems] = useState({});
-  const [confirmingPickId, setConfirmingPickId] = useState(null);
+  const [orderFeedback, setOrderFeedback] = useState(null);
 
   useEffect(() => {
     fetchOrders();
@@ -111,7 +122,7 @@ const Orders = () => {
 
   const fetchProducts = async () => {
     try {
-      const res = await apiClient.get('/inventory/products?limit=100');
+      const res = await apiClient.get('/inventory/products?limit=200');
       const list = res.data?.data || res.data?.items || (Array.isArray(res.data) ? res.data : []);
       setAvailableProducts(list);
     } catch (err) {
@@ -170,7 +181,7 @@ const Orders = () => {
     e.preventDefault();
     try {
       setSubmitting(true);
-      setSagaFeedback(null);
+      setOrderFeedback(null);
       const validItems = orderForm.items
         .filter((i) => i.productId)
         .map((it) => ({
@@ -190,13 +201,13 @@ const Orders = () => {
       });
 
       const created = res.data;
-      setSagaFeedback(created);
+      setOrderFeedback(created);
       fetchOrders();
 
       if (created.status === 'ALLOCATED') {
         setTimeout(() => {
           setShowCreateModal(false);
-          setSagaFeedback(null);
+          setOrderFeedback(null);
           setOrderForm({
             customerName: '',
             customerPhone: '',
@@ -206,7 +217,7 @@ const Orders = () => {
             notes: '',
             items: [{ productId: '', productName: '', sku: '', quantity: 1, unitPrice: 0 }],
           });
-        }, 2500);
+        }, 2000);
       }
     } catch (err) {
       showAlert('Lỗi tạo đơn hàng: ' + (err.response?.data?.message || err.message));
@@ -215,76 +226,47 @@ const Orders = () => {
     }
   };
 
-  const openSagaTrace = (order) => {
+  const openOrderDetail = (order) => {
     setSelectedOrder(order);
-    setShowSagaModal(true);
+    setShowDetailModal(true);
   };
 
-  const openPickList = async (order) => {
-    setSelectedOrder(order);
-    setShowPickModal(true);
-    try {
-      const res = await apiClient.get(`/orders/${order.id}/pick-list`);
-      setPickList(res.data);
-      const initInputs = {};
-      (res.data?.items || []).forEach((it) => {
-        initInputs[it.id] = {
-          pickedQuantity: it.pickedQuantity || it.quantityToPick,
-          serialNumbers: it.serialNumbers || '',
-        };
-      });
-      setPickingItems(initInputs);
-    } catch (err) {
-      console.error('Lỗi tải Pick List:', err);
+  const handleDispatch = async (order) => {
+    const orderId = typeof order === 'string' ? order : order.id;
+    const orderNum = typeof order === 'string' ? '' : ` [${order.orderNumber}]`;
+    if (
+      !(await showConfirm(
+        `Xác nhận xuất kho đơn hàng${orderNum} qua Cửa 02? Số lượng tồn kho thực tế sẽ được trừ ngay lập tức.`,
+        'Xác Nhận Xuất Kho',
+      ))
+    ) {
+      return;
     }
-  };
-
-  const handleConfirmPick = async (itemId) => {
-    if (confirmingPickId === itemId) return;
-    const input = pickingItems[itemId] || {};
-    try {
-      setConfirmingPickId(itemId);
-      await apiClient.post('/orders/pick-list-item/confirm', {
-        itemId,
-        pickedQuantity: Number(input.pickedQuantity) || 1,
-        serialNumbers: input.serialNumbers || '',
-      });
-      showAlert('Đã cập nhật trạng thái nhặt hàng & Serial/IMEI thành công!');
-      if (selectedOrder) {
-        const res = await apiClient.get(`/orders/${selectedOrder.id}/pick-list`);
-        setPickList(res.data);
-      }
-      fetchOrders();
-    } catch (err) {
-      showAlert('Lỗi cập nhật: ' + (err.response?.data?.message || err.message));
-    } finally {
-      setConfirmingPickId(null);
-    }
-  };
-
-  const handleDispatch = async (orderId) => {
-    if (!(await showConfirm('Xác nhận xuất xưởng đơn hàng qua [CỬA 02 - OUT]? Tồn kho thực tế sẽ được trừ vĩnh viễn.'))) return;
     try {
       await apiClient.post(`/orders/${orderId}/dispatch`);
-      showAlert('Đơn hàng đã xuất kho thành công qua CỬA 02 - OUT!');
+      showAlert(`Đơn hàng${orderNum} đã xuất kho thành công qua Cửa 02!`, 'success', 'Xuất Kho Thành Công');
       fetchOrders();
-      if (showPickModal) setShowPickModal(false);
+      if (showDetailModal) setShowDetailModal(false);
     } catch (err) {
-      showAlert('Lỗi xuất xưởng: ' + (err.response?.data?.message || err.message));
+      showAlert('Lỗi xuất kho: ' + (err.response?.data?.message || err.message), 'error', 'Lỗi');
     }
   };
 
   const handleCancelOrder = async (order) => {
     const confirmed = await showConfirm(
-      `Xác nhận hủy đơn [${order.orderNumber}]? Hệ thống sẽ chạy Saga bù trừ để hoàn trả toàn bộ tồn kho đang giữ chỗ về trạng thái khả dụng.`,
+      `Xác nhận hủy đơn [${order.orderNumber}]? Hệ thống sẽ tự động hoàn trả toàn bộ tồn kho đang giữ chỗ về kho.`,
       'Xác Nhận Hủy Đơn Hàng',
     );
     if (!confirmed) return;
     try {
       await apiClient.post(`/orders/${order.id}/cancel`);
-      showAlert(`Đã hủy đơn [${order.orderNumber}] và hoàn trả tồn kho giữ chỗ thành công!`, 'success', 'Hủy Đơn Thành Công');
+      showAlert(
+        `Đã hủy đơn [${order.orderNumber}] và hoàn trả tồn kho giữ chỗ thành công!`,
+        'success',
+        'Hủy Đơn Thành Công',
+      );
       fetchOrders();
-      if (showSagaModal) setShowSagaModal(false);
+      if (showDetailModal) setShowDetailModal(false);
     } catch (err) {
       showAlert('Lỗi hủy đơn hàng: ' + (err.response?.data?.message || err.message), 'error', 'Lỗi');
     }
@@ -292,16 +274,26 @@ const Orders = () => {
 
   // Stats calculation
   const totalOrders = orders.length;
-  const allocatedCount = orders.filter((o) => o.status === 'ALLOCATED').length;
-  const packedCount = orders.filter((o) => o.status === 'PACKED').length;
+  const readyToDispatchCount = orders.filter((o) => isReadyForDispatch(o.status)).length;
   const dispatchedCount = orders.filter((o) => o.status === 'DISPATCHED').length;
+  const cancelledOrOutCount = orders.filter(
+    (o) => o.status === 'OUT_OF_STOCK' || o.status === 'CANCELLED',
+  ).length;
 
   const shippingFee = orderForm.priority === 'HIGH' ? 100000 : 50000;
   const itemsTotal = orderForm.items.reduce(
     (sum, it) => sum + (Number(it.quantity) || 0) * (Number(it.unitPrice) || 0),
-    0
+    0,
   );
   const calculatedOrderTotal = itemsTotal + shippingFee;
+
+  const FILTER_TABS = [
+    { key: 'ALL', label: 'Tất cả trạng thái' },
+    { key: 'READY', label: 'Chờ xuất kho' },
+    { key: 'DISPATCHED', label: 'Đã xuất kho (Cửa 02)' },
+    { key: 'OUT_OF_STOCK', label: 'Hết hàng' },
+    { key: 'CANCELLED', label: 'Đã hủy' },
+  ];
 
   return (
     <div className="animate-slide-up" style={{ paddingBottom: '3rem' }}>
@@ -313,7 +305,7 @@ const Orders = () => {
             Quản Lý Đơn Hàng
           </h1>
           <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem' }}>
-            Điều phối bán hàng đa kênh, Lập phiếu soạn hàng (Pick List) tối ưu hóa lộ trình kệ & Quản lý Serial/IMEI.
+            Quản lý đơn hàng bán ra, tự động giữ chỗ tồn kho và xác nhận xuất kho trực tiếp tại Cửa 02.
           </p>
         </div>
 
@@ -343,21 +335,11 @@ const Orders = () => {
 
         <div className="card" style={{ padding: '1rem', display: 'flex', alignItems: 'center', gap: '1rem' }}>
           <div style={{ width: 44, height: 44, borderRadius: 10, background: '#dbeafe', color: '#1d4ed8', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-            <CheckCircle2 size={22} />
+            <Clock size={22} />
           </div>
           <div>
-            <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Đã khóa tồn (Allocated)</div>
-            <div style={{ fontSize: '1.4rem', fontWeight: 700, color: '#1d4ed8' }}>{allocatedCount}</div>
-          </div>
-        </div>
-
-        <div className="card" style={{ padding: '1rem', display: 'flex', alignItems: 'center', gap: '1rem' }}>
-          <div style={{ width: 44, height: 44, borderRadius: 10, background: '#ffedd5', color: '#c2410c', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-            <PackageCheck size={22} />
-          </div>
-          <div>
-            <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Đã đóng gói + Serial</div>
-            <div style={{ fontSize: '1.4rem', fontWeight: 700, color: '#c2410c' }}>{packedCount}</div>
+            <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Chờ xuất kho</div>
+            <div style={{ fontSize: '1.4rem', fontWeight: 700, color: '#1d4ed8' }}>{readyToDispatchCount}</div>
           </div>
         </div>
 
@@ -366,8 +348,18 @@ const Orders = () => {
             <Truck size={22} />
           </div>
           <div>
-            <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Đã xuất Cửa 02 - OUT</div>
+            <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Đã xuất kho (Cửa 02)</div>
             <div style={{ fontSize: '1.4rem', fontWeight: 700, color: '#15803d' }}>{dispatchedCount}</div>
+          </div>
+        </div>
+
+        <div className="card" style={{ padding: '1rem', display: 'flex', alignItems: 'center', gap: '1rem' }}>
+          <div style={{ width: 44, height: 44, borderRadius: 10, background: '#fee2e2', color: '#b91c1c', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+            <AlertCircle size={22} />
+          </div>
+          <div>
+            <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Hết hàng / Đã hủy</div>
+            <div style={{ fontSize: '1.4rem', fontWeight: 700, color: '#b91c1c' }}>{cancelledOrOutCount}</div>
           </div>
         </div>
       </div>
@@ -375,13 +367,13 @@ const Orders = () => {
       {/* Filter and Search Bar */}
       <div className="card" style={{ padding: '1rem', marginBottom: '1.5rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
         <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-          {['ALL', 'ALLOCATED', 'PICKING', 'PACKED', 'DISPATCHED', 'OUT_OF_STOCK', 'CANCELLED'].map((st) => (
+          {FILTER_TABS.map((tab) => (
             <button
-              key={st}
-              className={`btn btn-sm ${statusFilter === st ? 'btn-primary' : 'btn-outline'}`}
-              onClick={() => setStatusFilter(st)}
+              key={tab.key}
+              className={`btn btn-sm ${statusFilter === tab.key ? 'btn-primary' : 'btn-outline'}`}
+              onClick={() => setStatusFilter(tab.key)}
             >
-              {st === 'ALL' ? 'Tất cả trạng thái' : STATUS_COLORS[st]?.label || st}
+              {tab.label}
             </button>
           ))}
         </div>
@@ -430,6 +422,7 @@ const Orders = () => {
             ) : (
               orders.map((order) => {
                 const st = STATUS_COLORS[order.status] || STATUS_COLORS.PENDING;
+                const ready = isReadyForDispatch(order.status);
                 return (
                   <tr key={order.id} style={{ borderBottom: '1px solid var(--border-color)' }}>
                     <td style={{ padding: '0.85rem 1rem', fontWeight: 600, borderRight: '1px solid var(--border-color)' }}>
@@ -441,8 +434,8 @@ const Orders = () => {
                     </td>
                     <td style={{ padding: '0.85rem 1rem', borderRight: '1px solid var(--border-color)' }}>
                       <div style={{ fontSize: '0.85rem' }}>
-                        {order.orderType === 'RETAIL_ONLINE' && 'Bán Lẻ Online'}
-                        {order.orderType === 'STORE_TRANSFER' && 'Điều Chuyển ĐMX'}
+                        {order.orderType === 'RETAIL_ONLINE' && 'Bán Lẻ Trực Tuyến'}
+                        {order.orderType === 'STORE_TRANSFER' && 'Điều Chuyển Chi Nhánh'}
                         {order.orderType === 'WARRANTY_DISPATCH' && 'Đổi Trả Bảo Hành'}
                       </div>
                       {order.priority === 'HIGH' ? (
@@ -464,7 +457,7 @@ const Orders = () => {
                           border: `1px solid ${st.border}`,
                         }}
                       >
-                        {order.status === 'ALLOCATED' && <CheckCircle2 size={13} />}
+                        {ready && <CheckCircle2 size={13} />}
                         {order.status === 'DISPATCHED' && <Truck size={13} />}
                         {order.status === 'OUT_OF_STOCK' && <AlertCircle size={13} />}
                         {st.label}
@@ -477,51 +470,39 @@ const Orders = () => {
                       {new Date(order.createdAt).toLocaleString('vi-VN')}
                     </td>
                     <td style={{ padding: '0.85rem 1rem', textAlign: 'center' }}>
-                      <div style={{ display: 'inline-flex', gap: '0.4rem' }}>
+                      <div style={{ display: 'inline-flex', gap: '0.4rem', flexWrap: 'wrap', justifyContent: 'center' }}>
                         <button
                           className="btn btn-sm btn-outline"
-                          title="Xem Luồng Saga Pattern"
-                          onClick={() => openSagaTrace(order)}
-                          style={{ padding: '4px 8px' }}
+                          title="Xem chi tiết và tiến trình xử lý đơn hàng"
+                          onClick={() => openOrderDetail(order)}
+                          style={{ padding: '4px 9px' }}
                         >
                           <Eye size={14} />
-                          <span style={{ marginLeft: 4, fontSize: '0.75rem' }}>Saga</span>
+                          <span style={{ marginLeft: 4, fontSize: '0.76rem' }}>Chi tiết</span>
                         </button>
 
-                        {(order.status === 'ALLOCATED' || order.status === 'PICKING' || order.status === 'PACKED') && (isSystemAdmin || hasPermission('orders:pick')) && (
-                          <button
-                            className="btn btn-sm btn-primary"
-                            title="Phiếu Soạn Hàng Theo Kệ & Serial"
-                            onClick={() => openPickList(order)}
-                            style={{ padding: '4px 8px' }}
-                          >
-                            <Barcode size={14} />
-                            <span style={{ marginLeft: 4, fontSize: '0.75rem' }}>Soạn Hàng</span>
-                          </button>
-                        )}
-
-                        {order.status === 'PACKED' && (isSystemAdmin || hasPermission('orders:dispatch')) && (
+                        {ready && (isSystemAdmin || hasPermission('orders:dispatch')) && (
                           <button
                             className="btn btn-sm"
-                            title="Xuất xưởng Cửa 02 - OUT"
-                            onClick={() => handleDispatch(order.id)}
-                            style={{ background: '#16a34a', color: '#fff', border: 'none', padding: '4px 8px' }}
+                            title="Xác nhận xuất kho qua Cửa 02"
+                            onClick={() => handleDispatch(order)}
+                            style={{ background: '#16a34a', color: '#fff', border: 'none', padding: '4px 9px' }}
                           >
                             <Truck size={14} />
-                            <span style={{ marginLeft: 4, fontSize: '0.75rem' }}>Xuất Cửa 02</span>
+                            <span style={{ marginLeft: 4, fontSize: '0.76rem' }}>Xuất Kho</span>
                           </button>
                         )}
 
-                        {(order.status === 'ALLOCATED' || order.status === 'PICKING' || order.status === 'PACKED') &&
+                        {ready &&
                           (isSystemAdmin || hasPermission('orders:create') || hasPermission('orders:dispatch')) && (
                             <button
                               className="btn btn-sm btn-outline"
-                              title="Hủy đơn & Nhả tồn kho giữ chỗ (Saga)"
+                              title="Hủy đơn và hoàn trả tồn kho giữ chỗ"
                               onClick={() => handleCancelOrder(order)}
-                              style={{ padding: '4px 8px', color: '#dc2626', borderColor: 'rgba(220,38,38,0.35)' }}
+                              style={{ padding: '4px 9px', color: '#dc2626', borderColor: 'rgba(220,38,38,0.35)' }}
                             >
                               <X size={14} />
-                              <span style={{ marginLeft: 4, fontSize: '0.75rem' }}>Hủy Đơn</span>
+                              <span style={{ marginLeft: 4, fontSize: '0.76rem' }}>Hủy Đơn</span>
                             </button>
                           )}
                       </div>
@@ -534,8 +515,8 @@ const Orders = () => {
         </table>
       </div>
 
-            {/* ========================================================================= */}
-      {/* MODAL 1: TẠO ĐƠN HÀNG MỚI (SAGA PATTERN) - PORTAL TO BODY - STRICT CENTER */}
+      {/* ========================================================================= */}
+      {/* MODAL 1: TẠO ĐƠN HÀNG MỚI - PORTAL TO BODY - STRICT CENTER */}
       {/* ========================================================================= */}
       {showCreateModal && ReactDOM.createPortal(
         <div
@@ -564,6 +545,8 @@ const Orders = () => {
           }}
         >
           <div
+            role="dialog"
+            aria-modal="true"
             className="modal-content animate-scale-in"
             style={{
               maxWidth: '860px',
@@ -590,7 +573,7 @@ const Orders = () => {
                     Tạo Đơn Hàng Mới
                   </h3>
                   <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
-                    Tự động điều phối giữ hàng an toàn theo thời gian thực và sinh Phiếu Soạn Hàng
+                    Tự động kiểm tra và giữ chỗ tồn kho an toàn theo thời gian thực trước khi xuất kho Cửa 02
                   </p>
                 </div>
               </div>
@@ -606,25 +589,26 @@ const Orders = () => {
             <form onSubmit={handleCreateOrder} style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, overflow: 'hidden', margin: 0 }}>
               {/* Scrollable Body */}
               <div style={{ flex: 1, overflowY: 'auto', padding: '1.25rem 1.75rem' }}>
-                {/* Saga Feedback Alert */}
-                {sagaFeedback && (
+                {/* Order Feedback Alert */}
+                {orderFeedback && (
                   <div
                     style={{
                       padding: '1rem 1.25rem',
                       borderRadius: 12,
                       marginBottom: '1.25rem',
-                      background: sagaFeedback.status === 'ALLOCATED' ? '#dcfce7' : '#fee2e2',
-                      border: `1.5px solid ${sagaFeedback.status === 'ALLOCATED' ? '#86efac' : '#fca5a5'}`,
+                      background: orderFeedback.status === 'ALLOCATED' ? '#dcfce7' : '#fee2e2',
+                      border: `1.5px solid ${orderFeedback.status === 'ALLOCATED' ? '#86efac' : '#fca5a5'}`,
                     }}
                   >
-                    <div style={{ fontWeight: 700, display: 'flex', alignItems: 'center', gap: '0.5rem', color: sagaFeedback.status === 'ALLOCATED' ? '#15803d' : '#b91c1c' }}>
-                      {sagaFeedback.status === 'ALLOCATED' ? <CheckCircle2 size={20} /> : <AlertCircle size={20} />}
-                      {sagaFeedback.status === 'ALLOCATED'
-                        ? '🎉 SAGA THÀNH CÔNG: Đã khóa tồn kho an toàn 100% & sinh Phiếu Soạn Hàng!'
-                        : '⚠️ SAGA THẤT BẠI: Hết hàng tồn khả dụng. Giao dịch bù trừ tự động hoàn trả tồn kho!'}
+                    <div style={{ fontWeight: 700, display: 'flex', alignItems: 'center', gap: '0.5rem', color: orderFeedback.status === 'ALLOCATED' ? '#15803d' : '#b91c1c' }}>
+                      {orderFeedback.status === 'ALLOCATED' ? <CheckCircle2 size={20} /> : <AlertCircle size={20} />}
+                      {orderFeedback.status === 'ALLOCATED'
+                        ? 'Tạo đơn thành công: Đã giữ chỗ tồn kho an toàn, đơn hàng sẵn sàng xuất kho!'
+                        : 'Không đủ tồn kho khả dụng: Hệ thống đã tự động hoàn trả lượng hàng tạm giữ!'}
                     </div>
                     <div style={{ fontSize: '0.85rem', marginTop: '0.35rem', color: '#1e293b' }}>
-                      Mã đơn: <strong>{sagaFeedback.orderNumber}</strong> - Trạng thái: <strong>{sagaFeedback.status}</strong>
+                      Mã đơn: <strong>{orderFeedback.orderNumber}</strong> - Trạng thái:{' '}
+                      <strong>{STATUS_COLORS[orderFeedback.status]?.label || orderFeedback.status}</strong>
                     </div>
                   </div>
                 )}
@@ -687,8 +671,8 @@ const Orders = () => {
                         value={orderForm.orderType}
                         onChange={(e) => setOrderForm({ ...orderForm, orderType: e.target.value })}
                       >
-                        <option value="RETAIL_ONLINE">Bán Lẻ Trực Tuyến (Online Delivery)</option>
-                        <option value="STORE_TRANSFER">Cấp Hàng Siêu Thị Điện Máy (Store Transfer)</option>
+                        <option value="RETAIL_ONLINE">Bán Lẻ Trực Tuyến</option>
+                        <option value="STORE_TRANSFER">Cấp Hàng Siêu Thị Điện Máy</option>
                         <option value="WARRANTY_DISPATCH">Xuất Đổi Trả / Bảo Hành Chính Hãng</option>
                       </select>
                     </div>
@@ -700,7 +684,7 @@ const Orders = () => {
                           Mức độ ưu tiên
                         </label>
                         <span style={{ fontSize: '0.78rem', fontWeight: 700, color: orderForm.priority === 'HIGH' ? '#ef4444' : '#0284c7', background: orderForm.priority === 'HIGH' ? 'rgba(239, 68, 68, 0.12)' : 'rgba(2, 132, 199, 0.12)', padding: '2px 8px', borderRadius: '6px' }}>
-                          Phí ship: {formatVND(shippingFee)}
+                          Phí vận chuyển: {formatVND(shippingFee)}
                         </span>
                       </div>
                       <select
@@ -708,8 +692,8 @@ const Orders = () => {
                         value={orderForm.priority}
                         onChange={(e) => setOrderForm({ ...orderForm, priority: e.target.value })}
                       >
-                        <option value="NORMAL">Tiêu Chuẩn (24h) - Phí ship: 50.000 đ</option>
-                        <option value="HIGH">Hỏa Tốc Giao Ngay (2h Express) - Phí ship: 100.000 đ</option>
+                        <option value="NORMAL">Tiêu Chuẩn (24 giờ) - Phí vận chuyển: 50.000 đ</option>
+                        <option value="HIGH">Hỏa Tốc Giao Ngay (2 giờ) - Phí vận chuyển: 100.000 đ</option>
                       </select>
                     </div>
                   </div>
@@ -870,20 +854,20 @@ const Orders = () => {
                     style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.65rem 1.5rem' }}
                   >
                     <CheckCircle2 size={16} />
-                    <span>{submitting ? 'Đang thực thi Saga...' : 'Xác Nhận Đặt Hàng'}</span>
+                    <span>{submitting ? 'Đang xử lý đơn hàng...' : 'Xác Nhận Đặt Hàng'}</span>
                   </button>
                 </div>
               </div>
             </form>
           </div>
         </div>,
-        document.body
+        document.body,
       )}
 
       {/* ========================================================================= */}
-      {/* MODAL 2: SAGA TIMELINE TRACE - PORTAL TO BODY - STRICT CENTER */}
+      {/* MODAL 2: CHI TIẾT & TIẾN TRÌNH XỬ LÝ ĐƠN HÀNG (TIẾNG VIỆT) */}
       {/* ========================================================================= */}
-      {showSagaModal && selectedOrder && ReactDOM.createPortal(
+      {showDetailModal && selectedOrder && ReactDOM.createPortal(
         <div
           className="modal-backdrop"
           style={{
@@ -906,15 +890,17 @@ const Orders = () => {
             boxSizing: 'border-box',
           }}
           onClick={(e) => {
-            if (e.target === e.currentTarget) setShowSagaModal(false);
+            if (e.target === e.currentTarget) setShowDetailModal(false);
           }}
         >
           <div
+            role="dialog"
+            aria-modal="true"
             className="modal-content animate-scale-in"
             style={{
-              maxWidth: '640px',
+              maxWidth: '680px',
               width: '95%',
-              maxHeight: '85vh',
+              maxHeight: '86vh',
               display: 'flex',
               flexDirection: 'column',
               background: 'var(--bg-secondary, #ffffff)',
@@ -928,256 +914,152 @@ const Orders = () => {
             {/* Header (Fixed) */}
             <div style={{ flexShrink: 0, display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', borderBottom: '1px solid var(--border-color)', padding: '1.25rem 1.5rem', background: 'var(--bg-secondary, #ffffff)' }}>
               <div>
-                <span style={{ background: '#dbeafe', color: '#1d4ed8', padding: '2px 8px', borderRadius: 6, fontSize: '0.75rem', fontWeight: 700 }}>
-                  SAGA ORCHESTRATOR
+                <span style={{ background: '#dbeafe', color: '#1d4ed8', padding: '3px 9px', borderRadius: 6, fontSize: '0.74rem', fontWeight: 700 }}>
+                  TIẾN TRÌNH ĐƠN HÀNG
                 </span>
-                <h3 style={{ margin: '0.35rem 0 0.1rem 0', fontSize: '1.25rem' }}>Lịch Sử Điều Phối Saga</h3>
-                <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>Mã đơn: <strong>{selectedOrder.orderNumber}</strong></div>
+                <h3 style={{ margin: '0.4rem 0 0.15rem 0', fontSize: '1.25rem' }}>Lịch Sử Xử Lý Đơn Hàng</h3>
+                <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
+                  Mã đơn: <strong>{selectedOrder.orderNumber}</strong> · Khách hàng: <strong>{selectedOrder.customerName}</strong>
+                </div>
               </div>
               <button
                 type="button"
-                onClick={() => setShowSagaModal(false)}
-                style={{ background: 'var(--bg-primary, #f1f5f9)', border: 'none', borderRadius: '50%', width: 32, height: 32, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
+                onClick={() => setShowDetailModal(false)}
+                style={{ background: 'var(--bg-primary, #f1f5f9)', border: 'none', borderRadius: '50%', width: 32, height: 32, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', color: 'var(--text-secondary)' }}
               >
                 <X size={18} />
               </button>
             </div>
 
             {/* Scrollable Body */}
-            <div style={{ flex: 1, overflowY: 'auto', padding: '1.25rem 1.5rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-              {(selectedOrder.sagaTrace || []).map((step, idx) => {
-                const isFail = step.status === 'FAILED';
-                return (
-                  <div
-                    key={idx}
-                    style={{
-                      display: 'flex',
-                      gap: '0.85rem',
-                      alignItems: 'flex-start',
-                      padding: '0.85rem 1rem',
-                      borderRadius: 10,
-                      background: isFail ? '#fee2e2' : 'var(--bg-primary, #f8fafc)',
-                      borderLeft: `4px solid ${isFail ? '#ef4444' : '#10b981'}`,
-                      border: '1px solid var(--border-color)',
-                      borderLeftWidth: '4px',
-                    }}
-                  >
-                    <div style={{ marginTop: 2, color: isFail ? '#ef4444' : '#10b981' }}>
-                      {isFail ? <AlertCircle size={20} /> : <CheckCircle2 size={20} />}
-                    </div>
-                    <div style={{ flex: 1 }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 2 }}>
-                        <strong style={{ fontSize: '0.85rem', color: isFail ? '#b91c1c' : 'var(--text-primary)' }}>
-                          {step.step}
-                        </strong>
-                        <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
-                          {step.timestamp ? new Date(step.timestamp).toLocaleTimeString('vi-VN') : ''}
-                        </span>
-                      </div>
-                      <div style={{ fontSize: '0.85rem', color: 'var(--text-primary)', lineHeight: 1.4 }}>{step.action}</div>
-                    </div>
+            <div style={{ flex: 1, overflowY: 'auto', padding: '1.25rem 1.5rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+              {/* Order Items Summary */}
+              {Array.isArray(selectedOrder.items) && selectedOrder.items.length > 0 && (
+                <div style={{ background: 'var(--bg-primary, #f8fafc)', border: '1px solid var(--border-color)', borderRadius: 12, padding: '0.9rem 1rem' }}>
+                  <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-secondary)', textTransform: 'uppercase', marginBottom: '0.55rem' }}>
+                    Danh sách sản phẩm trong đơn ({selectedOrder.items.length} mặt hàng)
                   </div>
-                );
-              })}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+                    {selectedOrder.items.map((it) => {
+                      const prodUnit =
+                        availableProducts.find((p) => p.id === it.productId)?.unit || 'chiếc';
+                      return (
+                        <div
+                          key={it.id || it.sku}
+                          style={{
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            gap: '0.75rem',
+                            fontSize: '0.84rem',
+                            padding: '0.45rem 0.65rem',
+                            borderRadius: 8,
+                            background: 'var(--bg-secondary, #ffffff)',
+                            border: '1px solid var(--border-color)',
+                          }}
+                        >
+                          <div style={{ minWidth: 0, flex: 1 }}>
+                            <div style={{ fontWeight: 700, color: 'var(--text-primary)' }}>{it.productName}</div>
+                            <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+                              Mã SKU: {it.sku}
+                              {it.locationCode ? ` · Vị trí: Kệ ${it.locationCode}` : ''}
+                            </div>
+                          </div>
+                          <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                            <div style={{ fontWeight: 700, color: 'var(--accent-primary)' }}>
+                              {it.quantity} {prodUnit}
+                            </div>
+                            <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+                              {formatVND(it.subtotal || (Number(it.quantity) || 0) * (Number(it.unitPrice) || 0))}
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Step Timeline in Vietnamese */}
+              <div>
+                <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-secondary)', textTransform: 'uppercase', marginBottom: '0.55rem' }}>
+                  Các bước xử lý
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
+                  {(selectedOrder.sagaTrace || []).map((step, idx) => {
+                    const isFail = step.status === 'FAILED';
+                    return (
+                      <div
+                        key={idx}
+                        style={{
+                          display: 'flex',
+                          gap: '0.85rem',
+                          alignItems: 'flex-start',
+                          padding: '0.85rem 1rem',
+                          borderRadius: 10,
+                          background: isFail ? 'rgba(239, 68, 68, 0.1)' : 'var(--bg-primary, #f8fafc)',
+                          border: '1px solid var(--border-color)',
+                          borderLeft: `4px solid ${isFail ? '#ef4444' : '#10b981'}`,
+                        }}
+                      >
+                        <div style={{ marginTop: 2, color: isFail ? '#ef4444' : '#10b981' }}>
+                          {isFail ? <AlertCircle size={20} /> : <CheckCircle2 size={20} />}
+                        </div>
+                        <div style={{ flex: 1 }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 2, gap: '0.5rem' }}>
+                            <strong style={{ fontSize: '0.88rem', color: isFail ? '#dc2626' : 'var(--text-primary)' }}>
+                              {formatStepTitleVi(step.step)}
+                            </strong>
+                            <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', flexShrink: 0 }}>
+                              {step.timestamp ? new Date(step.timestamp).toLocaleTimeString('vi-VN') : ''}
+                            </span>
+                          </div>
+                          <div style={{ fontSize: '0.84rem', color: 'var(--text-primary)', lineHeight: 1.45 }}>
+                            {formatStepActionVi(step.action)}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
             </div>
 
             {/* Pinned Footer */}
-            <div style={{ flexShrink: 0, display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTop: '1px solid var(--border-color)', padding: '1rem 1.5rem', background: 'var(--bg-secondary, #ffffff)' }}>
+            <div style={{ flexShrink: 0, display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTop: '1px solid var(--border-color)', padding: '1rem 1.5rem', background: 'var(--bg-secondary, #ffffff)', gap: '0.75rem', flexWrap: 'wrap' }}>
               <div>
-                {(selectedOrder.status === 'ALLOCATED' || selectedOrder.status === 'PICKING' || selectedOrder.status === 'PACKED') &&
+                {isReadyForDispatch(selectedOrder.status) &&
                   (isSystemAdmin || hasPermission('orders:create') || hasPermission('orders:dispatch')) && (
                     <button
                       className="btn btn-outline"
                       onClick={() => handleCancelOrder(selectedOrder)}
                       style={{ color: '#dc2626', borderColor: 'rgba(220,38,38,0.4)' }}
                     >
-                      Hủy Đơn & Nhả Tồn Kho
+                      Hủy Đơn & Hoàn Tồn Kho
                     </button>
                   )}
               </div>
-              <button className="btn btn-outline" onClick={() => setShowSagaModal(false)}>
-                Đóng
-              </button>
-            </div>
-          </div>
-        </div>,
-        document.body
-      )}
-
-      {/* ========================================================================= */}
-      {/* MODAL 3: PHIẾU SOẠN HÀNG (PICK LIST) - PORTAL TO BODY - STRICT CENTER */}
-      {/* ========================================================================= */}
-      {showPickModal && selectedOrder && ReactDOM.createPortal(
-        <div
-          className="modal-backdrop"
-          style={{
-            position: 'fixed',
-            top: 0,
-            left: 0,
-            right: 0,
-            bottom: 0,
-            width: '100vw',
-            height: '100vh',
-            background: 'rgba(15, 23, 42, 0.75)',
-            backdropFilter: 'blur(8px)',
-            WebkitBackdropFilter: 'blur(8px)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 99999,
-            padding: '1rem',
-            margin: 0,
-            boxSizing: 'border-box',
-          }}
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setShowPickModal(false);
-          }}
-        >
-          <div
-            className="modal-content animate-scale-in"
-            style={{
-              maxWidth: '840px',
-              width: '95%',
-              maxHeight: '88vh',
-              display: 'flex',
-              flexDirection: 'column',
-              background: 'var(--bg-secondary, #ffffff)',
-              borderRadius: '20px',
-              boxShadow: '0 25px 60px -15px rgba(0, 0, 0, 0.5)',
-              border: '1px solid var(--border-color)',
-              overflow: 'hidden',
-              margin: 'auto',
-            }}
-          >
-            {/* Header (Fixed) */}
-            <div style={{ flexShrink: 0, display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', borderBottom: '1px solid var(--border-color)', padding: '1.25rem 1.75rem', background: 'var(--bg-secondary, #ffffff)' }}>
-              <div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                  <Barcode size={22} color="var(--accent-primary)" />
-                  <h3 style={{ margin: 0, fontSize: '1.25rem' }}>Phiếu Soạn Hàng (Pick List)</h3>
-                </div>
-                <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginTop: 4 }}>
-                  Đơn hàng: <strong>{selectedOrder.orderNumber}</strong> | Người soạn: <strong>{pickList?.pickerName || 'Nhân viên kho'}</strong>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowPickModal(false)}
-                style={{ background: 'var(--bg-primary, #f1f5f9)', border: 'none', borderRadius: '50%', width: 32, height: 32, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            {/* Scrollable Body */}
-            <div style={{ flex: 1, overflowY: 'auto', padding: '1.25rem 1.75rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-              {(pickList?.items || []).map((item) => {
-                const currentInput = pickingItems[item.id] || {
-                  pickedQuantity: item.pickedQuantity,
-                  serialNumbers: item.serialNumbers,
-                };
-                return (
-                  <div
-                    key={item.id}
-                    style={{
-                      padding: '1rem 1.25rem',
-                      borderRadius: 12,
-                      border: '1px solid var(--border-color)',
-                      background: item.isPicked ? '#f0fdf4' : 'var(--bg-primary, #f8fafc)',
-                    }}
-                  >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '0.65rem' }}>
-                      <div>
-                        <div style={{ fontWeight: 700, fontSize: '1rem' }}>{item.productName}</div>
-                        <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Mã SKU: {item.sku}</div>
-                      </div>
-
-                      <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
-                        <span style={{ background: '#e0f2fe', color: '#0369a1', padding: '3px 8px', borderRadius: 6, fontSize: '0.8rem', fontWeight: 600 }}>
-                          <MapPin size={12} style={{ display: 'inline', marginRight: 2 }} />
-                          Kệ {item.locationCode} ({item.zone})
-                        </span>
-                        {item.isPicked && (
-                          <span style={{ background: '#dcfce7', color: '#15803d', padding: '3px 8px', borderRadius: 6, fontSize: '0.8rem', fontWeight: 700 }}>
-                            ✓ Đã Hoàn Tất
-                          </span>
-                        )}
-                      </div>
-                    </div>
-
-                    <div style={{ display: 'grid', gridTemplateColumns: '130px 1fr auto', gap: '1rem', alignItems: 'center' }}>
-                      <div>
-                        <label style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', display: 'block', marginBottom: 2 }}>SL cần soạn:</label>
-                        <div style={{ fontWeight: 800, fontSize: '1.15rem', color: 'var(--accent-primary)' }}>
-                          {item.pickedQuantity} / {item.quantityToPick} {availableProducts.find((p) => p.id === item.productId)?.unit || 'chiếc'}
-                        </div>
-                      </div>
-
-                      <div>
-                        <label style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', display: 'block', marginBottom: 2 }}>Mã Serial / IMEI máy:</label>
-                        <input
-                          type="text"
-                          className="input"
-                          style={{ padding: '0.45rem 0.75rem', fontSize: '0.85rem' }}
-                          placeholder="Quét hoặc nhập mã Serial/IMEI thiết bị..."
-                          value={currentInput.serialNumbers || ''}
-                          disabled={item.isPicked}
-                          onChange={(e) =>
-                            setPickingItems({
-                              ...pickingItems,
-                              [item.id]: { ...currentInput, serialNumbers: e.target.value },
-                            })
-                          }
-                        />
-                      </div>
-
-                      <div style={{ paddingTop: '1rem' }}>
-                        {!item.isPicked ? (
-                          <button
-                            type="button"
-                            className="btn btn-sm btn-primary"
-                            disabled={confirmingPickId === item.id}
-                            onClick={() => handleConfirmPick(item.id)}
-                            style={{ display: 'flex', alignItems: 'center', gap: 4 }}
-                          >
-                            <CheckCircle2 size={14} /> {confirmingPickId === item.id ? 'Đang lưu...' : 'Xác nhận'}
-                          </button>
-                        ) : (
-                          <span style={{ fontSize: '0.8rem', color: '#15803d', fontWeight: 600 }}>Đã khóa</span>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-
-            {/* Pinned Footer */}
-            <div style={{ flexShrink: 0, display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTop: '1px solid var(--border-color)', padding: '1rem 1.75rem', background: 'var(--bg-secondary, #ffffff)' }}>
-              <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
-                Trạng thái soạn hàng: <strong>{pickList?.status}</strong>
-              </div>
-
               <div style={{ display: 'flex', gap: '0.5rem' }}>
-                <button className="btn btn-outline" onClick={() => setShowPickModal(false)}>
+                {isReadyForDispatch(selectedOrder.status) &&
+                  (isSystemAdmin || hasPermission('orders:dispatch')) && (
+                    <button
+                      className="btn btn-primary"
+                      onClick={() => handleDispatch(selectedOrder)}
+                      style={{ background: '#16a34a', border: 'none', display: 'flex', alignItems: 'center', gap: 6 }}
+                    >
+                      <Truck size={15} /> Xuất Kho (Cửa 02)
+                    </button>
+                  )}
+                <button className="btn btn-outline" onClick={() => setShowDetailModal(false)}>
                   Đóng
                 </button>
-                {selectedOrder.status === 'PACKED' && (isSystemAdmin || hasPermission('orders:dispatch')) && (
-                  <button
-                    className="btn btn-primary"
-                    onClick={() => handleDispatch(selectedOrder.id)}
-                    style={{ background: '#16a34a', border: 'none', display: 'flex', alignItems: 'center', gap: 6 }}
-                  >
-                    <Truck size={16} /> Xuất xưởng (Cửa 02 - OUT)
-                  </button>
-                )}
               </div>
             </div>
           </div>
         </div>,
-        document.body
+        document.body,
       )}
-</div>
+    </div>
   );
 };
 

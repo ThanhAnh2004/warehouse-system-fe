@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useContext } from 'react';
 import { createPortal } from 'react-dom';
+import { useSearchParams } from 'react-router-dom';
 import apiClient from '../api/client';
 import { AuthContext } from '../context/AuthContext';
 import { useDialog } from '../context/DialogContext';
@@ -64,12 +65,16 @@ const getImageUrl = (url) => {
 };
 
 const WarehouseMap = () => {
+  const [searchParams] = useSearchParams();
   const { hasPermission } = useContext(AuthContext);
   const { showAlert, showConfirm } = useDialog();
   const canAllocate = hasPermission('locations:allocate');
   const [locations, setLocations] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [selectedZone, setSelectedZone] = useState('ALL');
+  const [selectedZone, setSelectedZone] = useState(() => {
+    const z = searchParams.get('zone');
+    return z && ZONE_CONFIG[z] ? z : 'ALL';
+  });
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedRack, setSelectedRack] = useState(null);
 
@@ -127,6 +132,16 @@ const WarehouseMap = () => {
     setAddProductSearch('');
     setAddQty(1);
   }, [selectedRack?.code]);
+
+  useEffect(() => {
+    const zoneParam = searchParams.get('zone');
+    if (zoneParam && ZONE_CONFIG[zoneParam]) {
+      setSelectedZone(zoneParam);
+    }
+    if (searchParams.get('unallocated') === '1') {
+      setShowUnallocatedModal(true);
+    }
+  }, [searchParams]);
 
   const fetchUnallocatedProducts = async () => {
     try {
