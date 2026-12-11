@@ -161,7 +161,7 @@ const SystemHealth = () => {
                 noteColor = { bg: 'rgba(147, 51, 234, 0.12)', text: '#9333ea', border: 'rgba(147, 51, 234, 0.35)' };
               } else if (svc.note?.includes('Mới')) {
                 noteColor = { bg: 'rgba(16, 185, 129, 0.12)', text: '#059669', border: 'rgba(16, 185, 129, 0.35)' };
-              } else if (svc.note?.includes('Streaming') || svc.note?.includes('Broker')) {
+              } else if (svc.note?.includes('Broker') || svc.note?.includes('DLQ')) {
                 noteColor = { bg: 'rgba(234, 88, 12, 0.12)', text: '#ea580c', border: 'rgba(234, 88, 12, 0.35)' };
               }
 
