@@ -46,15 +46,26 @@ const LocationManagement = () => {
     description: '',
   });
 
-  // Lock body scroll when modal is active
+  // Lock body scroll & Escape key when modal is active
   useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        if (deletingLoc) setDeletingLoc(null);
+        else if (showAddModal || editingLoc) {
+          setShowAddModal(false);
+          setEditingLoc(null);
+        }
+      }
+    };
     if (showAddModal || editingLoc || deletingLoc) {
       document.body.style.overflow = 'hidden';
+      window.addEventListener('keydown', onKeyDown);
     } else {
       document.body.style.overflow = 'auto';
     }
     return () => {
       document.body.style.overflow = 'auto';
+      window.removeEventListener('keydown', onKeyDown);
     };
   }, [showAddModal, editingLoc, deletingLoc]);
 
@@ -74,12 +85,31 @@ const LocationManagement = () => {
     }
   };
 
+  const generateNextLevelCode = (zone, rackName) => {
+    const rackLetterMatch = String(rackName || '').replace(/^Kệ\s*/i, '').match(/[A-Za-z]/);
+    const zoneDefaultLetter =
+      zone === 'ZONE-HIGH-VAL' ? 'A' : zone === 'ZONE-LARGE-APPLIANCE' ? 'B' : 'C';
+    const letter = (rackLetterMatch ? rackLetterMatch[0] : zoneDefaultLetter).toUpperCase();
+    const regex = new RegExp(`^${letter}(\\d+)$`, 'i');
+    let maxNum = 0;
+    locations.forEach((l) => {
+      const m = String(l.code || '').trim().match(regex);
+      if (m) {
+        const num = parseInt(m[1], 10);
+        if (num > maxNum) maxNum = num;
+      }
+    });
+    return `${letter}${String(maxNum + 1).padStart(2, '0')}`;
+  };
+
   const handleOpenAdd = () => {
+    const defaultZone = 'ZONE-HIGH-VAL';
+    const defaultRack = 'Kệ A1';
     setForm({
-      code: 'A1-L4',
-      zone: 'ZONE-HIGH-VAL',
+      code: generateNextLevelCode(defaultZone, defaultRack),
+      zone: defaultZone,
       aisle: 'A',
-      rack: 'Kệ A1',
+      rack: defaultRack,
       shelfLevel: 4,
       maxCapacity: 300,
       maxWeightKg: 500,
@@ -242,7 +272,7 @@ const LocationManagement = () => {
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
           <Layers size={28} color="var(--accent-primary)" />
           <div>
-            <h1 className="text-title" style={{ marginBottom: 0 }}>Danh Mục Kệ Kho & Phân Khu (Location & Rack Management)</h1>
+            <h1 className="text-title" style={{ marginBottom: 0 }}>Danh Mục Kệ Kho & Phân Khu</h1>
             <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', margin: 0 }}>
               Quản lý định vị Tầng kho, Phân khu chuyên dụng, Sức chứa tối đa & Trạng thái không gian thời gian thực.
             </p>
@@ -302,10 +332,10 @@ const LocationManagement = () => {
         <table className="data-table">
           <thead>
             <tr>
-              <th>Phân Khu (Zone)</th>
-              <th>Kệ Hàng (Rack)</th>
-              <th>Vị Trí Tầng (Level)</th>
-              <th>Mặt Hàng Lưu Trữ (Multi-SKU)</th>
+              <th>Phân Khu</th>
+              <th>Kệ Hàng</th>
+              <th>Vị Trí Tầng</th>
+              <th>Mặt Hàng Lưu Trữ</th>
               <th>Sức Chứa & Tải Trọng</th>
               <th>Trạng Thái Không Gian</th>
               {(canUpdate || canDelete) && <th style={{ textAlign: 'center', width: '90px' }}>Thao Tác</th>}
@@ -339,7 +369,7 @@ const LocationManagement = () => {
                 return (
                   <tr key={loc.id}>
                     <td>
-                      <span className="badge" style={{ background: zMeta.bg, color: zMeta.color, fontWeight: 700, padding: '0.35rem 0.75rem', borderRadius: '20px', fontSize: '0.8rem' }}>
+                      <span className="badge" style={{ background: zMeta.bg, color: zMeta.color, fontWeight: 700, padding: '0.35rem 0.75rem', borderRadius: '20px', fontSize: '0.78rem', whiteSpace: 'nowrap' }}>
                         {zMeta.label}
                       </span>
                     </td>
@@ -375,17 +405,17 @@ const LocationManagement = () => {
                       <div style={{ fontWeight: 700, fontSize: '0.9rem' }}>{loc.maxCapacity} sản phẩm</div>
                       <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>Tối đa {Number(loc.maxWeightKg).toFixed(0)} kg</div>
                     </td>
-                    <td>
+                    <td style={{ whiteSpace: 'nowrap' }}>
                       {isFull ? (
-                        <span className="badge" style={{ background: 'rgba(239, 68, 68, 0.15)', color: '#ef4444', fontWeight: 700, padding: '0.4rem 0.8rem', borderRadius: '20px' }}>
+                        <span className="badge" style={{ background: 'rgba(239, 68, 68, 0.15)', color: '#ef4444', fontWeight: 700, padding: '0.38rem 0.75rem', borderRadius: '20px', whiteSpace: 'nowrap' }}>
                           🔴 ĐÃ ĐẦY (100%)
                         </span>
                       ) : isHigh ? (
-                        <span className="badge" style={{ background: 'rgba(245, 158, 11, 0.15)', color: '#f59e0b', fontWeight: 700, padding: '0.4rem 0.8rem', borderRadius: '20px' }}>
+                        <span className="badge" style={{ background: 'rgba(245, 158, 11, 0.15)', color: '#f59e0b', fontWeight: 700, padding: '0.38rem 0.75rem', borderRadius: '20px', whiteSpace: 'nowrap' }}>
                           🟡 SẮP ĐẦY (Trống {remaining} ô - {rate}%)
                         </span>
                       ) : (
-                        <span className="badge" style={{ background: 'rgba(16, 185, 129, 0.15)', color: '#10b981', fontWeight: 700, padding: '0.4rem 0.8rem', borderRadius: '20px' }}>
+                        <span className="badge" style={{ background: 'rgba(16, 185, 129, 0.15)', color: '#10b981', fontWeight: 700, padding: '0.38rem 0.75rem', borderRadius: '20px', whiteSpace: 'nowrap' }}>
                           🟢 CÒN TRỐNG {remaining} Ô ({rate}%)
                         </span>
                       )}
@@ -482,15 +512,38 @@ const LocationManagement = () => {
             <form onSubmit={editingLoc ? handleSaveEdit : handleSaveAdd} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
                 <div>
-                  <label className="text-subtitle" style={{ fontSize: '0.85rem', fontWeight: 600, display: 'block', marginBottom: '0.35rem', color: 'var(--text-primary)' }}>Phân Khu (Zone)</label>
-                  <select className="form-input" value={form.zone} onChange={(e) => setForm({ ...form, zone: e.target.value })}>
+                  <label className="text-subtitle" style={{ fontSize: '0.85rem', fontWeight: 600, display: 'block', marginBottom: '0.35rem', color: 'var(--text-primary)' }}>Phân Khu</label>
+                  <select
+                    className="form-input"
+                    value={form.zone}
+                    onChange={(e) => {
+                      const nextZone = e.target.value;
+                      const defaultRackByZone =
+                        nextZone === 'ZONE-HIGH-VAL'
+                          ? 'Kệ A1'
+                          : nextZone === 'ZONE-LARGE-APPLIANCE'
+                          ? 'Kệ B1'
+                          : 'Kệ C';
+                      setForm((prev) => ({
+                        ...prev,
+                        zone: nextZone,
+                        ...(editingLoc
+                          ? {}
+                          : {
+                              rack: defaultRackByZone,
+                              aisle: defaultRackByZone.replace(/^Kệ\s*/i, '').charAt(0),
+                              code: generateNextLevelCode(nextZone, defaultRackByZone),
+                            }),
+                      }));
+                    }}
+                  >
                     {Object.entries(ZONE_TRANSLATIONS).map(([zKey, zMeta]) => (
                       <option key={zKey} value={zKey}>{zMeta.label}</option>
                     ))}
                   </select>
                 </div>
                 <div>
-                  <label className="text-subtitle" style={{ fontSize: '0.85rem', fontWeight: 600, display: 'block', marginBottom: '0.35rem', color: 'var(--text-primary)' }}>Tên Kệ Kho (Rack Name)</label>
+                  <label className="text-subtitle" style={{ fontSize: '0.85rem', fontWeight: 600, display: 'block', marginBottom: '0.35rem', color: 'var(--text-primary)' }}>Tên Kệ Kho</label>
                   <input
                     type="text"
                     className="form-input"
@@ -498,13 +551,13 @@ const LocationManagement = () => {
                     value={form.rack}
                     onChange={(e) => {
                       const val = e.target.value;
-                      const rackCode = val.replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
-                      setForm({
-                        ...form,
+                      const letter = val ? val.replace(/^Kệ\s*/i, '').charAt(0).toUpperCase() : form.aisle;
+                      setForm((prev) => ({
+                        ...prev,
                         rack: val,
-                        aisle: val ? val.replace(/^Kệ\s*/i, '').charAt(0) : form.aisle,
-                        code: `${rackCode || 'A1'}-L${form.shelfLevel || 1}`,
-                      });
+                        aisle: letter || prev.aisle,
+                        code: editingLoc ? prev.code : generateNextLevelCode(prev.zone, val),
+                      }));
                     }}
                     required
                   />
@@ -513,18 +566,16 @@ const LocationManagement = () => {
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
                 <div>
-                  <label className="text-subtitle" style={{ fontSize: '0.85rem', fontWeight: 600, display: 'block', marginBottom: '0.35rem', color: 'var(--text-primary)' }}>Vị Trí Tầng (Shelf Level)</label>
+                  <label className="text-subtitle" style={{ fontSize: '0.85rem', fontWeight: 600, display: 'block', marginBottom: '0.35rem', color: 'var(--text-primary)' }}>Vị Trí Tầng</label>
                   <select
                     className="form-input"
                     value={form.shelfLevel}
                     onChange={(e) => {
                       const lvl = Number(e.target.value);
-                      const rackCode = (form.rack || 'Kệ A1').replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
-                      setForm({
-                        ...form,
+                      setForm((prev) => ({
+                        ...prev,
                         shelfLevel: lvl,
-                        code: `${rackCode || 'A1'}-L${lvl}`,
-                      });
+                      }));
                     }}
                     required
                   >
@@ -535,11 +586,11 @@ const LocationManagement = () => {
                   </select>
                 </div>
                 <div>
-                  <label className="text-subtitle" style={{ fontSize: '0.85rem', fontWeight: 600, display: 'block', marginBottom: '0.35rem', color: 'var(--text-primary)' }}>Mã Định Danh Tầng (Level Code)</label>
+                  <label className="text-subtitle" style={{ fontSize: '0.85rem', fontWeight: 600, display: 'block', marginBottom: '0.35rem', color: 'var(--text-primary)' }}>Mã Định Danh Tầng</label>
                   <input
                     type="text"
                     className="form-input"
-                    placeholder="Ví dụ: A1-L1, B2-L3..."
+                    placeholder="Ví dụ: A07, B09, D04..."
                     value={form.code}
                     onChange={(e) => setForm({ ...form, code: e.target.value.toUpperCase() })}
                     required

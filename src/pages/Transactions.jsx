@@ -49,6 +49,26 @@ const STEP_LABELS_VI = {
   ACID_EXECUTION: 'Thực thi cập nhật tồn kho',
   COMPLETED: 'Hoàn tất giao dịch',
   'COMPLETED (ACID)': 'Hoàn tất giao dịch',
+  FAILED: 'Giao dịch thất bại',
+  PENDING: 'Đang chờ xử lý',
+};
+
+const TX_STATUS_META = {
+  COMPLETED: { label: 'HOÀN THÀNH', badge: 'badge-success', csvLabel: 'Hoàn thành' },
+  FAILED: { label: 'THẤT BẠI', badge: 'badge-danger', csvLabel: 'Thất bại' },
+  PENDING: { label: 'ĐANG XỬ LÝ', badge: 'badge-warning', csvLabel: 'Đang xử lý' },
+  COMPENSATED: { label: 'ĐÃ HOÀN TÁC', badge: 'badge-warning', csvLabel: 'Đã hoàn tác' },
+};
+
+const formatUnitVi = (u) => {
+  const low = String(u || '').trim().toLowerCase();
+  if (!low || low === 'pcs' || low === 'piece' || low === 'pieces' || low === 'unit') return 'Chiếc';
+  return u;
+};
+
+const formatLocationVi = (loc) => {
+  if (!loc || loc === 'DEFAULT_WAREHOUSE') return 'Hàng chờ phân kệ';
+  return `Kệ ${loc}`;
 };
 
 const STEP_STATUS_VI = {
@@ -125,15 +145,22 @@ const Transactions = () => {
   const [expanded, setExpanded] = useState({});
   const [groups, setGroups] = useState({});
 
-  // Lock body scroll when modal is active
+  // Lock body scroll & support Escape key when modal is active
   useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape' && progressModalOpen) {
+        setProgressModalOpen(false);
+      }
+    };
     if (progressModalOpen) {
       document.body.style.overflow = 'hidden';
+      window.addEventListener('keydown', onKeyDown);
     } else {
       document.body.style.overflow = 'auto';
     }
     return () => {
       document.body.style.overflow = 'auto';
+      window.removeEventListener('keydown', onKeyDown);
     };
   }, [progressModalOpen]);
 
@@ -227,7 +254,7 @@ const Transactions = () => {
           t.quantity,
           unitPrice,
           totalVal,
-          `"${t.status === 'COMPLETED' ? 'Hoàn thành' : t.status}"`,
+          `"${TX_STATUS_META[t.status]?.csvLabel || t.status}"`,
           `"${formatCreatedBy(t.createdBy).replace(/"/g, '""')}"`,
           `"${dateStr}"`,
           `"${(t.note || '').replace(/"/g, '""')}"`
@@ -270,6 +297,126 @@ const Transactions = () => {
     }
     setCopiedTxId(tx.id);
     setTimeout(() => setCopiedTxId((prev) => (prev === tx.id ? null : prev)), 1500);
+  };
+
+  const handlePrintVoucher = (tx, displayName, displaySku, displayUnit, unitPrice, totalValue) => {
+    const code = formatTransactionCode(tx);
+    const typeTitleMap = {
+      INBOUND: 'PHIẾU NHẬP KHO HÀNG',
+      OUTBOUND: 'PHIẾU XUẤT KHO HÀNG',
+      TRANSFER: 'PHIẾU ĐIỀU CHUYỂN KỆ KHO',
+      ADJUSTMENT: 'PHIẾU KIỂM KÊ & ĐIỀU CHỈNH TỒN KHO',
+    };
+    const voucherTitle = typeTitleMap[tx.type] || 'PHIẾU GIAO DỊCH KHO HÀNG';
+    const statusLabel = TX_STATUS_META[tx.status]?.csvLabel || tx.status || 'Hoàn thành';
+    const actor = formatCreatedBy(tx.createdBy);
+    const createdStr = new Date(tx.createdAt).toLocaleString('vi-VN');
+    const locationDesc =
+      tx.type === 'OUTBOUND'
+        ? `Xuất từ ${formatLocationVi(tx.locationFrom || 'A01')}`
+        : tx.type === 'INBOUND'
+        ? `Nhập kho tổng → ${formatLocationVi(tx.locationTo)}`
+        : tx.type === 'ADJUSTMENT' && (!tx.locationTo || tx.locationFrom === tx.locationTo)
+        ? `Kiểm kê tại ${formatLocationVi(tx.locationFrom || tx.locationTo)}`
+        : `${formatLocationVi(tx.locationFrom)} → ${formatLocationVi(tx.locationTo)}`;
+
+    const esc = (s) =>
+      String(s ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+
+    const printWin = window.open('', '_blank', 'width=820,height=700');
+    if (!printWin) {
+      showAlert(
+        `Trình duyệt đã chặn cửa sổ in.\nMã phiếu: ${code}\nSản phẩm: ${displayName} (${tx.quantity} ${displayUnit})\nNgười tạo: ${actor}`,
+        'warning',
+        'Không Thể Mở Cửa Sổ In',
+      );
+      return;
+    }
+
+    printWin.document.write(`<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <title>${esc(voucherTitle)} - ${esc(code)}</title>
+  <style>
+    body { font-family: 'Segoe UI', Arial, sans-serif; color: #0f172a; margin: 28px; line-height: 1.5; }
+    .header { display: flex; justify-content: space-between; border-bottom: 2px solid #0f172a; padding-bottom: 12px; margin-bottom: 20px; }
+    .company { font-size: 15px; font-weight: 800; letter-spacing: 0.03em; }
+    .sub { font-size: 12px; color: #475569; }
+    .title { text-align: center; font-size: 22px; font-weight: 800; margin: 14px 0 4px; letter-spacing: 0.04em; }
+    .code { text-align: center; font-size: 13px; color: #2563eb; font-weight: 700; margin-bottom: 20px; font-family: monospace; }
+    .meta { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 24px; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 8px; padding: 14px 16px; margin-bottom: 18px; font-size: 13px; }
+    table { width: 100%; border-collapse: collapse; margin-bottom: 20px; font-size: 13px; }
+    th, td { border: 1px solid #cbd5e1; padding: 10px 12px; text-align: left; }
+    th { background: #f1f5f9; font-weight: 700; text-transform: uppercase; font-size: 11px; }
+    .right { text-align: right; }
+    .center { text-align: center; }
+    .note-box { border: 1px dashed #94a3b8; border-radius: 6px; padding: 10px 14px; font-size: 13px; margin-bottom: 32px; }
+    .signs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; text-align: center; margin-top: 28px; font-size: 13px; }
+    .sign-title { font-weight: 700; margin-bottom: 64px; }
+    .sign-hint { color: #64748b; font-size: 11px; font-style: italic; }
+    .no-print { text-align: right; margin-bottom: 12px; }
+    .no-print button { background: #2563eb; color: #fff; border: none; padding: 8px 16px; border-radius: 6px; font-weight: 600; cursor: pointer; }
+    @media print { .no-print { display: none; } body { margin: 12px; } }
+  </style>
+</head>
+<body>
+  <div class="no-print"><button onclick="window.print()">In / Lưu PDF</button></div>
+  <div class="header">
+    <div>
+      <div class="company">HỆ THỐNG QUẢN LÝ KHO HÀNG — WMS PRO</div>
+      <div class="sub">Kho Tổng Điện Máy &amp; Linh Kiện Công Nghệ</div>
+    </div>
+    <div style="text-align: right;" class="sub">
+      <div><strong>Mẫu số:</strong> WMS-GD</div>
+      <div><strong>Ngày in:</strong> ${esc(new Date().toLocaleString('vi-VN'))}</div>
+    </div>
+  </div>
+  <div class="title">${esc(voucherTitle)}</div>
+  <div class="code">Số phiếu: ${esc(code)}</div>
+  <div class="meta">
+    <div><strong>Loại nghiệp vụ:</strong> ${esc(TX_TYPE_LABEL_VI[tx.type] || tx.type)}</div>
+    <div><strong>Trạng thái:</strong> ${esc(statusLabel)}</div>
+    <div><strong>Người thực hiện:</strong> ${esc(actor)}</div>
+    <div><strong>Thời gian ghi nhận:</strong> ${esc(createdStr)}</div>
+    <div style="grid-column: span 2;"><strong>Vị trí kệ kho:</strong> ${esc(locationDesc)}</div>
+  </div>
+  <table>
+    <thead>
+      <tr>
+        <th class="center" style="width: 48px;">STT</th>
+        <th>Tên Sản Phẩm</th>
+        <th>Mã SKU</th>
+        <th class="center">Số Lượng</th>
+        <th class="right">Đơn Giá</th>
+        <th class="right">Thành Tiền</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td class="center">1</td>
+        <td><strong>${esc(displayName)}</strong></td>
+        <td style="font-family: monospace;">${esc(displaySku)}</td>
+        <td class="center"><strong>${esc(tx.quantity)} ${esc(displayUnit)}</strong></td>
+        <td class="right">${unitPrice > 0 ? esc(fmtVND(unitPrice)) : '-'}</td>
+        <td class="right"><strong>${unitPrice > 0 ? esc(fmtVND(totalValue)) : '-'}</strong></td>
+      </tr>
+    </tbody>
+  </table>
+  <div class="note-box"><strong>Ghi chú / Lý do:</strong> ${esc(tx.note || 'Không có ghi chú.')}</div>
+  <div class="signs">
+    <div><div class="sign-title">Người lập phiếu</div><div class="sign-hint">(Ký, ghi rõ họ tên)</div></div>
+    <div><div class="sign-title">Thủ kho</div><div class="sign-hint">(Ký, ghi rõ họ tên)</div></div>
+    <div><div class="sign-title">Quản lý kho</div><div class="sign-hint">(Ký, duyệt xác nhận)</div></div>
+  </div>
+  <script>window.onload = function () { setTimeout(function () { window.print(); }, 250); };</script>
+</body>
+</html>`);
+    printWin.document.close();
   };
 
 
@@ -511,9 +658,13 @@ const Transactions = () => {
                             const prod = productMap[tx.productId];
                             const displayName = tx.productName || prod?.name || tx.productId;
                             const displaySku = tx.productSku || prod?.sku || tx.productId;
-                            const displayUnit = tx.productUnit || prod?.unit || 'món';
+                            const displayUnit = formatUnitVi(tx.productUnit || prod?.unit);
                             const unitPrice = (tx.unitPrice && Number(tx.unitPrice) > 0) ? Number(tx.unitPrice) : (prod?.price || 0);
                             const totalValue = Math.abs(tx.quantity * unitPrice);
+                            const txStatusMeta = TX_STATUS_META[tx.status] || {
+                              label: tx.status || 'KHÔNG XÁC ĐỊNH',
+                              badge: 'badge-primary',
+                            };
 
                             return (
                               <React.Fragment key={tx.id}>
@@ -543,8 +694,8 @@ const Transactions = () => {
                                     ) : '-'}
                                   </td>
                                   <td>
-                                    <span className="badge badge-success">
-                                      {tx.status === 'COMPLETED' ? 'HOÀN THÀNH' : tx.status}
+                                    <span className={`badge ${txStatusMeta.badge}`}>
+                                      {txStatusMeta.label}
                                     </span>
                                   </td>
                                   <td style={{ color: 'var(--text-secondary)' }}>{new Date(tx.createdAt).toLocaleString('vi-VN')}</td>
@@ -607,18 +758,18 @@ const Transactions = () => {
                                           </div>
                                           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginTop: '0.3rem', fontSize: '0.9rem', fontWeight: 600 }}>
                                             {tx.type === 'OUTBOUND' ? (
-                                              <span style={{ color: '#ef4444' }}>🔴 Xuất từ Kệ {tx.locationFrom || 'A01'}</span>
+                                              <span style={{ color: '#ef4444' }}>🔴 Xuất từ {formatLocationVi(tx.locationFrom || 'A01')}</span>
                                             ) : tx.type === 'INBOUND' ? (
                                               <span style={{ color: '#10b981' }}>🟢 Nhập kho tổng</span>
+                                            ) : tx.type === 'ADJUSTMENT' && (!tx.locationTo || tx.locationFrom === tx.locationTo) ? (
+                                              <span style={{ color: 'var(--warning)' }}>
+                                                🟠 Kiểm kê tại {formatLocationVi(tx.locationFrom || tx.locationTo)}
+                                              </span>
                                             ) : (
                                               <>
-                                                <span>
-                                                  {tx.locationFrom === 'DEFAULT_WAREHOUSE'
-                                                    ? 'Từ Hàng chờ phân kệ'
-                                                    : `Từ Kệ ${tx.locationFrom}`}
-                                                </span>
+                                                <span>Từ {formatLocationVi(tx.locationFrom)}</span>
                                                 <ArrowRight size={14} color="var(--accent-primary)" />
-                                                <span>Đến Kệ {tx.locationTo}</span>
+                                                <span>Đến {formatLocationVi(tx.locationTo)}</span>
                                               </>
                                             )}
                                           </div>
@@ -655,10 +806,10 @@ const Transactions = () => {
                                           </button>
                                           <button
                                             className="btn btn-outline"
-                                            style={{ padding: '0.4rem 0.8rem', fontSize: '0.8rem' }}
+                                            style={{ padding: '0.4rem 0.8rem', fontSize: '0.8rem', display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}
                                             onClick={(e) => {
                                               e.stopPropagation();
-                                              showAlert(`In phiếu giao dịch:\nMã giao dịch: ${formatTransactionCode(tx)}\nNgười tạo: ${formatCreatedBy(tx.createdBy)}\nSản phẩm: ${displayName}\nSố lượng: ${tx.quantity} ${displayUnit}\nThời gian: ${new Date(tx.createdAt).toLocaleString('vi-VN')}`);
+                                              handlePrintVoucher(tx, displayName, displaySku, displayUnit, unitPrice, totalValue);
                                             }}
                                           >
                                             <FileText size={14} /> In Phiếu Giao Dịch
@@ -710,6 +861,8 @@ const Transactions = () => {
       {progressModalOpen && ReactDOM.createPortal(
         <div style={modalBackdropStyle} onClick={() => setProgressModalOpen(false)}>
           <div
+            role="dialog"
+            aria-modal="true"
             className="animate-scale-up"
             style={{
               width: '100%',
@@ -805,7 +958,7 @@ const Transactions = () => {
                         Trạng Thái
                       </div>
                       <div style={{ marginTop: '0.35rem', fontWeight: 700, fontSize: '0.95rem', color: statusMeta.color, display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
-                        <CheckCircle2 size={16} />
+                        {selectedProgress.status === 'FAILED' ? <AlertCircle size={16} /> : <CheckCircle2 size={16} />}
                         {statusMeta.label}
                       </div>
                     </div>

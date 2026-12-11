@@ -1010,7 +1010,7 @@ const Reports = () => {
       { 'Chỉ Số Báo Cáo': 'Tổng giá trị tồn kho hiện tại', 'Giá Trị': fmtVND(reportData?.totalInventoryValue) },
       { 'Chỉ Số Báo Cáo': 'Tổng tồn kho hiện tại', 'Giá Trị': `${(reportData?.totalStockQuantity || 0).toLocaleString('vi-VN')} món / ${reportData?.totalProducts || 0} SKU` },
       { 'Chỉ Số Báo Cáo': 'Vòng quay tồn kho (Turnover)', 'Giá Trị': `${periodMetrics.turnoverRate.toFixed(2)}x` },
-      { 'Chỉ Số Báo Cáo': 'Số ngày lưu kho ước tính (DOH)', 'Giá Trị': periodMetrics.daysOnHand !== null ? `${periodMetrics.daysOnHand} ngày` : 'Chưa xác định' },
+      { 'Chỉ Số Báo Cáo': 'Số ngày lưu kho ước tính (DOH)', 'Giá Trị': periodMetrics.daysOnHand === null ? 'Chưa xác định' : periodMetrics.daysOnHand > 365 ? '> 365 ngày' : `${periodMetrics.daysOnHand} ngày` },
       { 'Chỉ Số Báo Cáo': 'Tỷ lệ lấp đầy kệ kho tổng thể', 'Giá Trị': `${rackAnalytics.overallFillRate}% (${rackAnalytics.totalUsed}/${rackAnalytics.totalMax} chỗ)` },
       { 'Chỉ Số Báo Cáo': 'Sản phẩm dưới ngưỡng an toàn', 'Giá Trị': `${reportData?.lowStock || 0} mặt hàng` },
     ]);
@@ -1182,9 +1182,10 @@ const Reports = () => {
           <button
             type="button"
             className={`rep-preset-btn ${periodMode === 'ALL' ? 'active' : ''}`}
-            onClick={() => {
+            onClick={(e) => {
               setPeriodMode('ALL');
               setSelectedMonth('');
+              e.currentTarget.blur();
             }}
           >
             Toàn kỳ
@@ -1192,9 +1193,10 @@ const Reports = () => {
           <button
             type="button"
             className={`rep-preset-btn ${periodMode === 'LAST_6M' ? 'active' : ''}`}
-            onClick={() => {
+            onClick={(e) => {
               setPeriodMode('LAST_6M');
               setSelectedMonth('');
+              e.currentTarget.blur();
             }}
           >
             6 tháng gần nhất
@@ -1202,15 +1204,16 @@ const Reports = () => {
           <button
             type="button"
             className={`rep-preset-btn ${periodMode === 'LAST_3M' ? 'active' : ''}`}
-            onClick={() => {
+            onClick={(e) => {
               setPeriodMode('LAST_3M');
               setSelectedMonth('');
+              e.currentTarget.blur();
             }}
           >
             3 tháng gần nhất
           </button>
 
-          <div className="rep-month-picker">
+          <div className={`rep-month-picker ${periodMode === 'MONTH' && selectedMonth ? 'active' : ''}`}>
             <span style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-secondary)' }}>Theo tháng:</span>
             <select
               aria-label="Chọn tháng thống kê"
@@ -1333,8 +1336,19 @@ const Reports = () => {
           <div className="rep-kpi-footer">
             <span>
               Lưu kho TB (DOH):{' '}
-              <strong style={{ color: 'var(--text-primary)' }}>
-                {periodMetrics.daysOnHand !== null ? `~${periodMetrics.daysOnHand} ngày` : 'Chưa phát sinh xuất'}
+              <strong
+                style={{ color: 'var(--text-primary)' }}
+                title={
+                  periodMetrics.daysOnHand !== null && periodMetrics.daysOnHand > 365
+                    ? `Ước tính ~${periodMetrics.daysOnHand.toLocaleString('vi-VN')} ngày theo tốc độ xuất của kỳ đang chọn`
+                    : undefined
+                }
+              >
+                {periodMetrics.daysOnHand === null
+                  ? 'Chưa phát sinh xuất'
+                  : periodMetrics.daysOnHand > 365
+                  ? '> 365 ngày'
+                  : `~${periodMetrics.daysOnHand.toLocaleString('vi-VN')} ngày`}
               </strong>
             </span>
             <span className={`rep-delta-pill ${periodMetrics.turnoverRate >= 1 ? 'up' : 'neutral'}`}>
@@ -1389,7 +1403,7 @@ const Reports = () => {
             </div>
           </div>
           <div className="rep-kpi-footer">
-            <span>Lấp đầy 21 tầng kệ: <strong style={{ color: 'var(--text-primary)' }}>{rackAnalytics.overallFillRate}%</strong></span>
+            <span>Lấp đầy {rackAnalytics.enrichedLocs.length} tầng kệ: <strong style={{ color: 'var(--text-primary)' }}>{rackAnalytics.overallFillRate}%</strong></span>
             <span className={`rep-delta-pill ${rackAnalytics.fullCount > 0 ? 'down' : 'up'}`}>
               {rackAnalytics.fullCount > 0 ? `${rackAnalytics.fullCount} tầng đầy` : 'Không gian thoáng'}
             </span>

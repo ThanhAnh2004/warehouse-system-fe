@@ -39,15 +39,23 @@ const UserManagement = () => {
     gender: 'Male'
   });
 
-  // Lock body scroll when any modal is active
+  // Lock body scroll & handle Escape key when any modal is active
   useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        if (deletingUser) setDeletingUser(null);
+        else if (showModal) setShowModal(false);
+      }
+    };
     if (showModal || deletingUser) {
       document.body.style.overflow = 'hidden';
+      window.addEventListener('keydown', onKeyDown);
     } else {
       document.body.style.overflow = 'auto';
     }
     return () => {
       document.body.style.overflow = 'auto';
+      window.removeEventListener('keydown', onKeyDown);
     };
   }, [showModal, deletingUser]);
 
@@ -262,14 +270,14 @@ const UserManagement = () => {
           </select>
         </div>
 
-        <div className="table-container">
+        <div className="table-container" style={{ overflowX: 'auto' }}>
           <table className="data-table">
             <thead>
               <tr>
                 <th style={{ width: '45px', textAlign: 'center' }}>STT</th>
                 <th>Email</th>
                 <th>Họ Và Tên</th>
-                <th>Vai Trò (Role)</th>
+                <th>Vai Trò</th>
                 <th>Số Điện Thoại</th>
                 <th>Giới Tính</th>
                 <th>Địa Chỉ</th>
@@ -305,7 +313,7 @@ const UserManagement = () => {
                             : u.role === 'Staff'
                               ? 'Nhân viên (Staff)'
                               : u.role;
-                      return <span className={`badge ${badgeCls}`}>{label}</span>;
+                      return <span className={`badge ${badgeCls}`} style={{ whiteSpace: 'nowrap' }}>{label}</span>;
                     })()}
                   </td>
                   <td>{u.phone || 'Chưa cập nhật'}</td>

@@ -342,9 +342,27 @@ const Profile = () => {
 
               <div>
                 <label className="text-subtitle" style={{ fontSize: '0.85rem', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '0.35rem', color: 'var(--text-primary)' }}>
-                  <Camera size={16} color="var(--accent-primary)" /> Hình Ảnh Đại Diện (Avatar)
+                  <Camera size={16} color="var(--accent-primary)" /> Ảnh Đại Diện
                 </label>
-                <input type="file" accept="image/*" className="form-input" onChange={e => setAvatarFile(e.target.files[0])} />
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+                  <input
+                    id="profile-avatar-file"
+                    type="file"
+                    accept="image/*"
+                    style={{ display: 'none' }}
+                    onChange={e => setAvatarFile(e.target.files[0])}
+                  />
+                  <label
+                    htmlFor="profile-avatar-file"
+                    className="btn btn-outline"
+                    style={{ padding: '0.45rem 0.9rem', fontSize: '0.84rem', cursor: 'pointer', margin: 0, display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                  >
+                    <Camera size={15} /> Chọn ảnh đại diện
+                  </label>
+                  <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
+                    {avatarFile ? avatarFile.name : 'Chưa chọn tệp nào'}
+                  </span>
+                </div>
               </div>
 
               <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'flex-end', marginTop: '0.5rem', paddingTop: '1rem', borderTop: '1px solid var(--border-color)' }}>

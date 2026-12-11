@@ -1,5 +1,5 @@
-import React, { useContext, useState, useEffect } from 'react';
-import { NavLink, Outlet, useNavigate } from 'react-router-dom';
+import React, { useContext, useState, useEffect, useRef } from 'react';
+import { NavLink, Outlet, useNavigate, useLocation } from 'react-router-dom';
 import ErrorBoundary from './ErrorBoundary';
 import { AuthContext } from '../context/AuthContext';
 import { LayoutDashboard, Package, ArrowLeftRight, LogOut, Users, FileText, Bell, Trash2, Sun, Moon, Shield, Activity, ClipboardList, Map as MapIcon, Layers, ShoppingCart, Building2 } from 'lucide-react';
@@ -18,10 +18,28 @@ const getImageUrl = (url) => {
 const Layout = () => {
   const { user, logout, hasPermission } = useContext(AuthContext);
   const navigate = useNavigate();
+  const location = useLocation();
+  const notifContainerRef = useRef(null);
   const [notifications, setNotifications] = useState([]);
   const [showNotifications, setShowNotifications] = useState(false);
   const [theme, setTheme] = useState(localStorage.getItem('theme') || 'light');
   const [connectionWarning, setConnectionWarning] = useState('');
+
+  // Auto-close notification bell dropdown on route change or outside click
+  useEffect(() => {
+    setShowNotifications(false);
+  }, [location.pathname]);
+
+  useEffect(() => {
+    if (!showNotifications) return;
+    const handleOutside = (e) => {
+      if (notifContainerRef.current && !notifContainerRef.current.contains(e.target)) {
+        setShowNotifications(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, [showNotifications]);
 
   useEffect(() => {
     const handleConnLost = (e) => {
@@ -278,7 +296,7 @@ const Layout = () => {
             </button>
 
             {hasPermission('alerts:read') && (
-              <div style={{ position: 'relative' }}>
+              <div ref={notifContainerRef} style={{ position: 'relative' }}>
                 <button 
                   onClick={() => setShowNotifications(!showNotifications)}
                   className="notification-btn"
@@ -293,8 +311,20 @@ const Layout = () => {
 
                 {showNotifications && (
                   <div className="notification-dropdown">
-                    <div style={{ padding: '1rem', borderBottom: '1px solid var(--border-color)', background: 'rgba(255,255,255,0.3)' }}>
-                      <h3 className="text-subtitle" style={{ color: 'var(--text-primary)', fontWeight: 700 }}>Thông báo mới</h3>
+                    <div style={{ padding: '0.85rem 1rem', borderBottom: '1px solid var(--border-color)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <h3 className="text-subtitle" style={{ color: 'var(--text-primary)', fontWeight: 700, margin: 0, fontSize: '0.95rem' }}>
+                        Thông báo mới ({notifications.length})
+                      </h3>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowNotifications(false);
+                          navigate('/alerts');
+                        }}
+                        style={{ background: 'none', border: 'none', color: 'var(--accent-primary)', fontWeight: 700, fontSize: '0.78rem', cursor: 'pointer' }}
+                      >
+                        Xem tất cả →
+                      </button>
                     </div>
                   <div style={{ padding: '0.5rem', maxHeight: '300px', overflowY: 'auto' }}>
                     {notifications.length === 0 ? (
@@ -304,7 +334,7 @@ const Layout = () => {
                         <div 
                           key={notif._id} 
                           style={{
-                            padding: '1rem',
+                            padding: '0.85rem 1rem',
                             borderRadius: 'var(--radius-sm)',
                             marginBottom: '0.5rem',
                             cursor: 'pointer',
@@ -312,7 +342,15 @@ const Layout = () => {
                             border: '1px solid var(--border-color)',
                             transition: 'all 0.2s ease'
                           }}
-                          onClick={() => !notif.isRead && markAsRead(notif._id)}
+                          onClick={() => {
+                            if (!notif.isRead) markAsRead(notif._id);
+                            setShowNotifications(false);
+                            if (notif.productId) {
+                              navigate(`/products/${encodeURIComponent(notif.productId)}`);
+                            } else {
+                              navigate('/alerts');
+                            }
+                          }}
                         >
                           <div className="flex justify-between items-center" style={{ marginBottom: '0.5rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                             <span style={{ fontSize: '0.8rem', fontWeight: 700, color: notif.alertType === 'OVERSTOCK' ? 'var(--warning)' : 'var(--danger)', display: 'flex', alignItems: 'center', gap: '4px' }}>
