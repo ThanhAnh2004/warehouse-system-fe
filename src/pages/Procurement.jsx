@@ -204,6 +204,31 @@ const Procurement = () => {
     }
   };
 
+  const [autoPOLoading, setAutoPOLoading] = useState(false);
+
+  const handleTriggerAutoPO = async () => {
+    const confirmed = await showConfirm(
+      'Hệ thống AI sẽ quét toàn bộ sản phẩm dưới ngưỡng an toàn và tự động tạo các đơn đặt hàng (PO) theo nhà cung cấp tương ứng. Bạn có muốn tiếp tục?',
+      { title: 'Đặt Hàng Tự Động (AI)', confirmText: 'Chạy Đặt Hàng Tự Động' },
+    );
+    if (!confirmed) return;
+    try {
+      setAutoPOLoading(true);
+      const res = await apiClient.post('/procurement/trigger-auto-po');
+      const count = res.data?.generatedCount ?? 0;
+      showAlert(
+        res.data?.message || (count > 0 ? `Đã tự động lập ${count} đơn đặt hàng mới.` : 'Không có sản phẩm nào cần lập đơn bổ sung.'),
+        count > 0 ? 'success' : 'info',
+        'Đặt Hàng Tự Động (AI)',
+      );
+      if (count > 0) fetchPOs();
+    } catch (err) {
+      showAlert('Lỗi chạy Đặt Hàng Tự Động: ' + (err.response?.data?.message || err.message), 'error', 'Lỗi Hệ Thống');
+    } finally {
+      setAutoPOLoading(false);
+    }
+  };
+
   const openCreatePOModal = () => {
     setPoModalOpts({ supplierId: '', notes: '' });
     setShowCreatePOModal(true);
@@ -419,14 +444,32 @@ const Procurement = () => {
 
         <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
           {(isSystemAdmin || hasPermission('procurement:create')) && (
-            <button
-              className="btn btn-primary"
-              onClick={openCreatePOModal}
-              style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}
-            >
-              <Plus size={18} />
-              <span>Tạo đơn đặt hàng mới</span>
-            </button>
+            <>
+              <button
+                className="btn btn-outline"
+                onClick={handleTriggerAutoPO}
+                disabled={autoPOLoading}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.5rem',
+                  borderColor: '#7c3aed',
+                  color: '#7c3aed',
+                  background: 'rgba(124, 58, 237, 0.08)',
+                }}
+              >
+                <Sparkles size={17} />
+                <span>{autoPOLoading ? 'Đang quét AI...' : 'Đặt Hàng Tự Động (AI)'}</span>
+              </button>
+              <button
+                className="btn btn-primary"
+                onClick={openCreatePOModal}
+                style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}
+              >
+                <Plus size={18} />
+                <span>Tạo đơn đặt hàng mới</span>
+              </button>
+            </>
           )}
         </div>
       </div>
@@ -584,7 +627,7 @@ const Procurement = () => {
                               </button>
                             )}
 
-                            {po.status === 'APPROVED' && (isSystemAdmin || hasPermission('procurement:receive')) && (
+                            {(po.status === 'APPROVED' || po.status === 'ORDERED') && (isSystemAdmin || hasPermission('procurement:receive')) && (
                               <button
                                 className="btn btn-sm"
                                 onClick={() => handleReceivePO(po.id)}
@@ -1140,14 +1183,17 @@ const Procurement = () => {
             <div style={{ padding: '1.25rem 1.5rem', overflowY: 'auto', flex: 1 }}>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.65rem', padding: '0.85rem', background: 'var(--bg-primary, #f8fafc)', borderRadius: 10, border: '1px solid var(--border-color)', marginBottom: '1rem', fontSize: '0.82rem' }}>
                 <div>Cổng giao nhận: <strong>{selectedPO.receivingDock || 'CỬA 01 - IN'}</strong></div>
-                <div>Trạng thái: <strong>{selectedPO.status}</strong></div>
+                <div>Trạng thái: <strong>{PO_STATUS_COLORS[selectedPO.status]?.label || selectedPO.status}</strong></div>
                 <div>Ngày dự kiến: <strong>{new Date(selectedPO.expectedDeliveryDate).toLocaleDateString('vi-VN')}</strong></div>
                 
               </div>
 
               <h4 style={{ margin: '0 0 0.5rem 0', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>Danh mục thiết bị:</h4>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem', maxHeight: '180px', overflowY: 'auto' }}>
-                {(selectedPO.items || []).map((it) => (
+                {(selectedPO.items || []).map((it) => {
+                  const rawUnit = availableProducts.find((p) => p.id === it.productId)?.unit || 'Chiếc';
+                  const cleanUnit = /^(pcs|piece|pieces|unit)$/i.test(rawUnit) ? 'Chiếc' : rawUnit;
+                  return (
                   <div key={it.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0.65rem 0.85rem', background: 'var(--bg-secondary, #ffffff)', border: '1px solid var(--border-color)', borderRadius: 8 }}>
                     <div>
                       <div style={{ fontWeight: 600, fontSize: '0.88rem' }}>{it.productName}</div>
@@ -1155,12 +1201,13 @@ const Procurement = () => {
                     </div>
                     <div style={{ textAlign: 'right' }}>
                       <div style={{ fontWeight: 700, fontSize: '0.88rem' }}>
-                        {it.requestedQuantity} {availableProducts.find((p) => p.id === it.productId)?.unit || 'chiếc'}
+                        {it.requestedQuantity} {cleanUnit}
                       </div>
                       <div style={{ fontSize: '0.78rem', color: 'var(--accent-primary)' }}>{formatVND(it.unitPrice)}</div>
                     </div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
 
@@ -1176,7 +1223,7 @@ const Procurement = () => {
                 <button className="btn btn-outline" onClick={() => setShowDetailModal(false)} style={{ padding: '0.5rem 1rem' }}>
                   Đóng
                 </button>
-                {selectedPO.status === 'APPROVED' && (isSystemAdmin || hasPermission('procurement:receive')) && (
+                {(selectedPO.status === 'APPROVED' || selectedPO.status === 'ORDERED') && (isSystemAdmin || hasPermission('procurement:receive')) && (
                   <button
                     className="btn btn-primary"
                     onClick={() => handleReceivePO(selectedPO.id)}
@@ -1357,7 +1404,7 @@ const Procurement = () => {
                           <th style={{ padding: '0.65rem 0.85rem' }}>SKU</th>
                           <th style={{ padding: '0.65rem 0.85rem' }}>Tên Sản Phẩm</th>
                           <th style={{ padding: '0.65rem 0.85rem', textAlign: 'right' }}>Giá Nhập Sỉ</th>
-                          <th style={{ padding: '0.65rem 0.85rem', textAlign: 'center' }}>MOQ</th>
+                          <th style={{ padding: '0.65rem 0.85rem', textAlign: 'center' }}>SL Tối Thiểu</th>
                           {canEditCatalog && <th style={{ padding: '0.65rem 0.85rem', textAlign: 'center' }}>Thao Tác</th>}
                         </tr>
                       </thead>

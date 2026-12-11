@@ -3,7 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import apiClient from '../api/client';
 import { useDialog } from '../context/DialogContext';
 import { AuthContext } from '../context/AuthContext';
-import { ArrowLeft, TrendingUp, PackageSearch, Tag, Edit2, Trash2, Save, X, Clock, AlertCircle, Sparkles, RefreshCw } from 'lucide-react';
+import { ArrowLeft, TrendingUp, PackageSearch, Tag, Edit2, Trash2, Save, X, Clock, AlertCircle, Sparkles, RefreshCw, MapPin, History, Layers } from 'lucide-react';
 import { calculateSuggestedMinStock } from '../utils/minStockCalculator';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
 import EoqCard from '../components/EoqCard';
@@ -17,6 +17,47 @@ const CATEGORIES = [
   'Phụ kiện & Thiết bị đeo',
   'Linh kiện & Bán dẫn'
 ];
+
+const formatUnitVi = (u) => {
+  const low = String(u || '').trim().toLowerCase();
+  if (!low || low === 'pcs' || low === 'piece' || low === 'pieces' || low === 'unit') return 'Chiếc';
+  return u;
+};
+
+const formatLocationVi = (loc) => {
+  if (!loc || loc === 'DEFAULT_WAREHOUSE') return 'Hàng chờ phân kệ';
+  return `Kệ ${loc}`;
+};
+
+const TX_TYPE_META = {
+  INBOUND: { label: 'Nhập kho', prefix: 'NK', badge: 'badge-success' },
+  OUTBOUND: { label: 'Xuất kho', prefix: 'XK', badge: 'badge-danger' },
+  TRANSFER: { label: 'Điều chuyển kệ', prefix: 'DC', badge: 'badge-primary' },
+  ADJUSTMENT: { label: 'Kiểm kê / Điều chỉnh', prefix: 'KK', badge: 'badge-warning' },
+};
+
+const formatShortTxCode = (tx) => {
+  if (!tx?.id) return '-';
+  const prefix = TX_TYPE_META[tx.type]?.prefix || 'GD';
+  const d = tx.createdAt ? new Date(tx.createdAt) : null;
+  const datePart =
+    d && !Number.isNaN(d.getTime())
+      ? `${String(d.getFullYear()).slice(-2)}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`
+      : '';
+  const hash = String(tx.id).replace(/-/g, '').slice(0, 6).toUpperCase();
+  return datePart ? `${prefix}-${datePart}-${hash}` : `${prefix}-${hash}`;
+};
+
+const formatActorVi = (raw) => {
+  const val = (raw || '').trim();
+  if (!val) return 'Quản trị viên';
+  const low = val.toLowerCase();
+  if (low === 'system') return 'Hệ thống tự động';
+  if (low === 'seed') return 'Dữ liệu khởi tạo';
+  if (low === 'procurement') return 'Bộ phận thu mua';
+  if (low === 'order-saga') return 'Hệ thống đơn hàng';
+  return val;
+};
 
 const getImageUrl = (url) => {
   if (!url) return null;
@@ -34,6 +75,8 @@ const ProductDetails = () => {
   const { user, hasPermission } = useContext(AuthContext);
   const [product, setProduct] = useState(null);
   const [stock, setStock] = useState(0);
+  const [stockLocations, setStockLocations] = useState([]);
+  const [productTransactions, setProductTransactions] = useState([]);
   const [forecast, setForecast] = useState([]);
   const [forecastMeta, setForecastMeta] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -49,6 +92,9 @@ const ProductDetails = () => {
     image: null
   });
 
+  const canTxRead = hasPermission('transactions:read');
+  const canLocationsRead = hasPermission('locations:read') || hasPermission('locations:allocate');
+
   const fetchDetails = async () => {
     try {
       setLoading(true);
@@ -57,11 +103,62 @@ const ProductDetails = () => {
       setProduct(prodData);
 
       if (prodData && prodData.id) {
-        const stockRes = await apiClient.get(`/inventory/stock/${prodData.id}`);
-        const totalStock = Array.isArray(stockRes.data) 
-          ? stockRes.data.reduce((sum, item) => sum + (item.currentQuantity || 0), 0) 
-          : 0;
+        const [stockRes, locsRes, txRes] = await Promise.allSettled([
+          apiClient.get(`/inventory/stock/${prodData.id}`),
+          canLocationsRead ? apiClient.get('/inventory/locations') : Promise.resolve({ data: [] }),
+          canTxRead
+            ? apiClient.get('/transactions', {
+                params: { search: prodData.sku, limit: 30, sortBy: 'createdAt', sortOrder: 'DESC' },
+              })
+            : Promise.resolve({ data: { data: [] } }),
+        ]);
+
+        const stockRows =
+          stockRes.status === 'fulfilled' && Array.isArray(stockRes.value.data)
+            ? stockRes.value.data
+            : [];
+        const totalStock = stockRows.reduce((sum, item) => sum + (item.currentQuantity || 0), 0);
         setStock(totalStock);
+
+        const allLocs =
+          locsRes.status === 'fulfilled' && Array.isArray(locsRes.value.data)
+            ? locsRes.value.data
+            : [];
+        const locMetaMap = {};
+        allLocs.forEach((l) => {
+          locMetaMap[l.code] = l;
+        });
+
+        const enrichedStockLocs = stockRows
+          .filter((row) => (row.currentQuantity || 0) > 0 || (row.reservedQuantity || 0) > 0)
+          .map((row) => {
+            const meta = locMetaMap[row.location];
+            const currentQty = Number(row.currentQuantity) || 0;
+            const reservedQty = Number(row.reservedQuantity) || 0;
+            return {
+              id: row.id || row.location,
+              code: row.location,
+              isQueue: !row.location || row.location === 'DEFAULT_WAREHOUSE',
+              rack: meta?.rack || (row.location && row.location !== 'DEFAULT_WAREHOUSE' ? `Kệ ${row.location[0]}` : ''),
+              shelfLevel: meta?.shelfLevel || null,
+              description: meta?.description || '',
+              currentQuantity: currentQty,
+              reservedQuantity: reservedQty,
+              availableQuantity: Math.max(0, currentQty - reservedQty),
+            };
+          })
+          .sort((a, b) => (a.isQueue === b.isQueue ? b.currentQuantity - a.currentQuantity : a.isQueue ? 1 : -1));
+        setStockLocations(enrichedStockLocs);
+
+        if (txRes.status === 'fulfilled') {
+          const rawTxs = txRes.value.data?.data || (Array.isArray(txRes.value.data) ? txRes.value.data : []);
+          const exactTxs = rawTxs
+            .filter((t) => t.productId === prodData.id || t.productSku === prodData.sku)
+            .slice(0, 10);
+          setProductTransactions(exactTxs);
+        } else {
+          setProductTransactions([]);
+        }
 
         if (hasPermission('forecast:read')) {
           try {
@@ -79,6 +176,7 @@ const ProductDetails = () => {
       }
     } catch (err) {
       console.error(err);
+      setProduct(null);
     } finally {
       setLoading(false);
     }
@@ -154,7 +252,22 @@ const ProductDetails = () => {
   };
 
   if (loading) return <div className="page-container animate-fade-in" style={{ padding: '2rem', textAlign: 'center' }}>Đang tải chi tiết sản phẩm...</div>;
-  if (!product) return <div className="page-container animate-fade-in" style={{ padding: '2rem', textAlign: 'center' }}>Không tìm thấy sản phẩm.</div>;
+  if (!product) {
+    return (
+      <div className="page-container animate-fade-in" style={{ padding: '3rem 2rem', textAlign: 'center' }}>
+        <PackageSearch size={48} color="var(--text-secondary)" style={{ margin: '0 auto 1rem', opacity: 0.6 }} />
+        <h3 style={{ margin: '0 0 0.5rem' }}>Không tìm thấy sản phẩm</h3>
+        <p style={{ color: 'var(--text-secondary)', marginBottom: '1.25rem' }}>
+          Sản phẩm này có thể đã ngừng kinh doanh hoặc mã SKU không còn tồn tại trong danh mục hoạt động.
+        </p>
+        <button className="btn btn-primary" onClick={() => navigate('/inventory')}>
+          <ArrowLeft size={16} /> Quay lại Quản lý Tồn kho
+        </button>
+      </div>
+    );
+  }
+
+  const unitLabel = formatUnitVi(product.unit);
 
   return (
     <div className="animate-fade-in" style={{ paddingBottom: '3rem' }}>
@@ -290,13 +403,21 @@ const ProductDetails = () => {
 
                 <div>
                   <label className="text-subtitle" style={{ fontSize: '0.85rem', fontWeight: 600, display: 'block', marginBottom: '0.35rem', color: 'var(--text-primary)' }}>Thay Đổi Ảnh Sản Phẩm</label>
-                  <input 
-                    type="file" 
-                    accept="image/*" 
-                    className="form-input" 
-                    style={{ borderRadius: '10px' }}
-                    onChange={e => setEditForm({ ...editForm, image: e.target.files[0] })} 
-                  />
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
+                    <input
+                      id="prod-edit-image"
+                      type="file"
+                      accept="image/*"
+                      style={{ display: 'none' }}
+                      onChange={e => setEditForm({ ...editForm, image: e.target.files[0] })}
+                    />
+                    <label htmlFor="prod-edit-image" className="btn btn-outline" style={{ padding: '0.4rem 0.85rem', fontSize: '0.82rem', cursor: 'pointer', margin: 0 }}>
+                      Chọn ảnh mới
+                    </label>
+                    <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                      {editForm.image ? editForm.image.name : 'Giữ nguyên ảnh hiện tại'}
+                    </span>
+                  </div>
                 </div>
 
                 <div style={{ display: 'flex', gap: '0.75rem', marginTop: '1rem', paddingTop: '1rem', borderTop: '1px solid var(--border-color)' }}>
@@ -336,7 +457,7 @@ const ProductDetails = () => {
                       const color = isLow ? 'var(--danger)' : 'var(--text-primary)';
                       return (
                         <span style={{ fontWeight: 700, color }}>
-                          {stock} {product.unit || 'Chiếc'}
+                          {stock} {unitLabel}
                           {isLow && (
                             <span style={{ marginLeft: '0.5rem', fontSize: '0.75rem', padding: '0.2rem 0.5rem', borderRadius: '4px', backgroundColor: 'rgba(239, 68, 68, 0.15)', color: 'var(--danger)', fontWeight: 600 }}>
                               Thiếu hàng
@@ -349,7 +470,7 @@ const ProductDetails = () => {
 
                   <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                     <span style={{ color: 'var(--text-secondary)' }}>Ngưỡng báo thiếu (Min):</span>
-                    <strong style={{ color: 'var(--text-primary)' }}>{product.minStockLevel || 20} {product.unit || 'Chiếc'}</strong>
+                    <strong style={{ color: 'var(--text-primary)' }}>{product.minStockLevel || 20} {unitLabel}</strong>
                   </div>
                 </div>
 
@@ -464,6 +585,173 @@ const ProductDetails = () => {
                 </div>
               )}
             </div>
+          </div>
+        )}
+      </div>
+
+      {/* Shelf Storage Locations & Recent Product Transaction History */}
+      <div style={{ display: 'grid', gridTemplateColumns: canTxRead ? '1fr 1.6fr' : '1fr', gap: '2rem', marginTop: '2rem', alignItems: 'start' }}>
+        {/* Card 1: Shelf Locations */}
+        <div className="glass-card" style={{ padding: '1.5rem', borderRadius: '16px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', gap: '0.75rem', flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <MapPin size={20} color="var(--accent-primary)" />
+              <h3 className="text-subtitle" style={{ fontSize: '1.05rem', margin: 0, fontWeight: 700 }}>
+                Vị Trí Lưu Trữ Trên Kệ Kho
+              </h3>
+            </div>
+            {canLocationsRead && (
+              <button
+                type="button"
+                className="btn btn-outline"
+                style={{ padding: '0.32rem 0.72rem', fontSize: '0.78rem' }}
+                onClick={() => navigate('/warehouse-map')}
+              >
+                <Layers size={14} /> Mở Sơ Đồ Kệ
+              </button>
+            )}
+          </div>
+
+          {stockLocations.length === 0 ? (
+            <div style={{ textAlign: 'center', padding: '1.75rem 1rem', background: 'var(--bg-primary)', borderRadius: '12px', border: '1px dashed var(--border-color)', color: 'var(--text-secondary)', fontSize: '0.88rem' }}>
+              Sản phẩm hiện chưa có hàng trên kệ kho (tồn kho bằng 0).
+            </div>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
+              {stockLocations.map((loc) => (
+                <div
+                  key={loc.id}
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: '0.75rem',
+                    padding: '0.8rem 1rem',
+                    borderRadius: '10px',
+                    background: 'var(--bg-primary)',
+                    border: '1px solid var(--border-color)',
+                    borderLeft: `4px solid ${loc.isQueue ? '#f59e0b' : 'var(--accent-primary)'}`,
+                  }}
+                >
+                  <div>
+                    <div style={{ fontWeight: 700, fontSize: '0.92rem', color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                      {loc.isQueue ? (
+                        <span>Hàng chờ phân kệ</span>
+                      ) : (
+                        <>
+                          <span>{loc.rack}{loc.shelfLevel ? ` — Tầng ${loc.shelfLevel}` : ''}</span>
+                          <code style={{ fontSize: '0.78rem', padding: '1px 6px', borderRadius: 4, background: 'var(--accent-light)', color: 'var(--accent-primary)' }}>
+                            {loc.code}
+                          </code>
+                        </>
+                      )}
+                    </div>
+                    {loc.description && (
+                      <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: 2 }}>
+                        {loc.description}
+                      </div>
+                    )}
+                    {loc.reservedQuantity > 0 && (
+                      <div style={{ fontSize: '0.74rem', color: '#d97706', marginTop: 3, fontWeight: 600 }}>
+                        Đang giữ chỗ đơn hàng: {loc.reservedQuantity} · Khả dụng: {loc.availableQuantity} {unitLabel}
+                      </div>
+                    )}
+                  </div>
+                  <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                    <strong style={{ fontSize: '1.05rem', color: loc.isQueue ? '#d97706' : 'var(--accent-primary)' }}>
+                      {loc.currentQuantity} {unitLabel}
+                    </strong>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Card 2: Recent Transactions for this Product */}
+        {canTxRead && (
+          <div className="glass-card" style={{ padding: '1.5rem', borderRadius: '16px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', gap: '0.75rem', flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <History size={20} color="var(--accent-primary)" />
+                <h3 className="text-subtitle" style={{ fontSize: '1.05rem', margin: 0, fontWeight: 700 }}>
+                  Lịch Sử Giao Dịch Gần Nhất ({productTransactions.length})
+                </h3>
+              </div>
+              <button
+                type="button"
+                className="btn btn-outline"
+                style={{ padding: '0.32rem 0.72rem', fontSize: '0.78rem' }}
+                onClick={() => navigate('/transactions')}
+              >
+                Xem toàn bộ sổ cái
+              </button>
+            </div>
+
+            {productTransactions.length === 0 ? (
+              <div style={{ textAlign: 'center', padding: '1.75rem 1rem', background: 'var(--bg-primary)', borderRadius: '12px', border: '1px dashed var(--border-color)', color: 'var(--text-secondary)', fontSize: '0.88rem' }}>
+                Chưa phát sinh giao dịch nhập, xuất hoặc kiểm kê nào cho mã SKU này.
+              </div>
+            ) : (
+              <div className="table-container" style={{ overflowX: 'auto' }}>
+                <table className="data-table" style={{ width: '100%', fontSize: '0.84rem' }}>
+                  <thead>
+                    <tr>
+                      <th>Mã GD</th>
+                      <th>Loại</th>
+                      <th style={{ textAlign: 'right' }}>Số Lượng</th>
+                      <th>Vị Trí</th>
+                      <th>Người Tạo</th>
+                      <th>Trạng Thái</th>
+                      <th>Thời Gian</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {productTransactions.map((tx) => {
+                      const typeMeta = TX_TYPE_META[tx.type] || { label: tx.type, badge: 'badge-primary' };
+                      const isFailed = tx.status === 'FAILED';
+                      const locText =
+                        tx.type === 'INBOUND'
+                          ? `Nhập → ${formatLocationVi(tx.locationTo)}`
+                          : tx.type === 'OUTBOUND'
+                          ? `Xuất từ ${formatLocationVi(tx.locationFrom)}`
+                          : tx.type === 'ADJUSTMENT'
+                          ? `Tại ${formatLocationVi(tx.locationFrom || tx.locationTo)}`
+                          : `${formatLocationVi(tx.locationFrom)} → ${formatLocationVi(tx.locationTo)}`;
+
+                      return (
+                        <tr key={tx.id}>
+                          <td>
+                            <code style={{ fontWeight: 700, fontSize: '0.78rem', color: 'var(--accent-primary)' }}>
+                              {formatShortTxCode(tx)}
+                            </code>
+                          </td>
+                          <td>
+                            <span className={`badge ${typeMeta.badge}`} style={{ whiteSpace: 'nowrap', fontSize: '0.72rem' }}>
+                              {typeMeta.label}
+                            </span>
+                          </td>
+                          <td style={{ textAlign: 'right', fontWeight: 700, whiteSpace: 'nowrap' }}>
+                            {tx.type === 'INBOUND' ? '+' : tx.type === 'OUTBOUND' ? '-' : ''}
+                            {tx.quantity} {unitLabel}
+                          </td>
+                          <td style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>{locText}</td>
+                          <td style={{ fontSize: '0.8rem' }}>{formatActorVi(tx.createdBy)}</td>
+                          <td>
+                            <span className={`badge ${isFailed ? 'badge-danger' : 'badge-success'}`} style={{ whiteSpace: 'nowrap', fontSize: '0.7rem' }}>
+                              {isFailed ? 'THẤT BẠI' : 'HOÀN THÀNH'}
+                            </span>
+                          </td>
+                          <td style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>
+                            {new Date(tx.createdAt).toLocaleString('vi-VN')}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         )}
       </div>

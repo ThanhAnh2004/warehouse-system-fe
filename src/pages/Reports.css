@@ -53,6 +53,15 @@
   color: var(--accent-primary);
 }
 
+.rep-preset-btn:focus {
+  outline: none;
+}
+
+.rep-preset-btn:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+}
+
 .rep-preset-btn.active {
   background: var(--accent-primary);
   border-color: var(--accent-primary);
@@ -69,6 +78,12 @@
   border-radius: 10px;
   border: 1px solid var(--border-color);
   white-space: nowrap;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.rep-month-picker.active {
+  border-color: var(--accent-primary);
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.16);
 }
 
 .rep-month-picker select {

@@ -70,6 +70,17 @@ const fmtCompactVND = (n) => {
   return fmtVND(val);
 };
 
+const formatUnitVi = (u) => {
+  const low = String(u || '').trim().toLowerCase();
+  if (!low || low === 'pcs' || low === 'piece' || low === 'pieces' || low === 'unit') return 'Chiếc';
+  return u;
+};
+
+const formatLocationVi = (loc) => {
+  if (!loc || loc === 'DEFAULT_WAREHOUSE') return 'Hàng chờ phân kệ';
+  return `Kệ ${loc}`;
+};
+
 const fmtRelativeTime = (isoStr) => {
   if (!isoStr) return '';
   const diffSec = Math.floor((Date.now() - new Date(isoStr).getTime()) / 1000);
@@ -1510,7 +1521,7 @@ const Dashboard = () => {
                         <span>{p.sku}</span>
                         <span>·</span>
                         <span style={{ color: cur === 0 ? 'var(--danger)' : 'var(--warning)', fontWeight: 700 }}>
-                          Tồn: {cur}/{min} {p.unit || 'món'}
+                          Tồn: {cur}/{min} {formatUnitVi(p.unit)}
                         </span>
                       </div>
                       <div style={{ height: '5px', background: 'var(--bg-secondary)', borderRadius: 4, overflow: 'hidden', marginTop: '0.35rem', maxWidth: '220px' }}>
@@ -1600,12 +1611,12 @@ const Dashboard = () => {
                         : ClipboardList;
                   const qtyPrefix = isInbound ? '+' : isOutbound ? '-' : isTransfer ? '⇄ ' : '';
                   const routeLabel = isInbound
-                    ? `Cửa 01 → Kệ ${tx.locationTo || 'Kho'}`
+                    ? `Cửa 01 → ${formatLocationVi(tx.locationTo)}`
                     : isOutbound
-                      ? `Kệ ${tx.locationFrom || 'Kho'} → Cửa 02`
+                      ? `${formatLocationVi(tx.locationFrom)} → Cửa 02`
                       : isTransfer
-                        ? `${tx.locationFrom === 'DEFAULT_WAREHOUSE' ? 'Hàng chờ' : `Kệ ${tx.locationFrom}`} → Kệ ${tx.locationTo}`
-                        : `Kiểm kê tại Kệ ${tx.locationTo || tx.locationFrom || 'Kho'}`;
+                        ? `${formatLocationVi(tx.locationFrom)} → ${formatLocationVi(tx.locationTo)}`
+                        : `Kiểm kê tại ${formatLocationVi(tx.locationTo || tx.locationFrom)}`;
 
                   return (
                     <div key={tx.id} className="dash-activity-item">
@@ -1640,7 +1651,7 @@ const Dashboard = () => {
                           }}
                         >
                           {qtyPrefix}
-                          {tx.quantity} {tx.productUnit || 'món'}
+                          {tx.quantity} {formatUnitVi(tx.productUnit)}
                         </span>
                       </div>
                     </div>
@@ -1740,7 +1751,7 @@ const Dashboard = () => {
                       const needQty = Math.max(0, minVal - curQty);
                       const unitPrice = parseFloat(p.price) || 0;
                       const estCost = needQty * unitPrice;
-                      const unitLabel = p.unit || 'món';
+                      const unitLabel = formatUnitVi(p.unit);
 
                       return (
                         <tr key={p.id || index}>

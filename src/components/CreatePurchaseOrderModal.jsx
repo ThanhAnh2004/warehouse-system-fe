@@ -70,6 +70,17 @@ const CreatePurchaseOrderModal = ({
     }
   }, [propProducts]);
 
+  // Helper to match a product in a supplier's catalog by productId or SKU fallback
+  const matchesTargetProduct = (sp, targetId, targetProd) => {
+    if (!sp) return false;
+    if (targetId && sp.productId === targetId) return true;
+    const targetSku = targetProd?.sku;
+    if (targetSku && sp.productSku && sp.productSku.toUpperCase() === targetSku.toUpperCase()) {
+      return true;
+    }
+    return false;
+  };
+
   // Self-load suppliers & products if parent page didn't pass them
   useEffect(() => {
     if (!isOpen) {
@@ -78,8 +89,14 @@ const CreatePurchaseOrderModal = ({
       return;
     }
 
+    let cancelled = false;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
+
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') onClose?.();
+    };
+    window.addEventListener('keydown', onKeyDown);
 
     const shouldFetchSuppliers = !Array.isArray(propSuppliers) || propSuppliers.length === 0;
     const shouldFetchProducts = !Array.isArray(propProducts) || propProducts.length === 0;
@@ -87,47 +104,48 @@ const CreatePurchaseOrderModal = ({
     if (shouldFetchSuppliers || shouldFetchProducts) {
       setLoadingCatalog(true);
       setCatalogReady(false);
-      Promise.all([
+      Promise.allSettled([
         shouldFetchSuppliers
-          ? apiClient.get('/procurement/suppliers').then((r) => r.data || [])
+          ? apiClient.get('/procurement/suppliers').then((r) => (Array.isArray(r.data) ? r.data : r.data?.data || []))
           : Promise.resolve(propSuppliers),
         shouldFetchProducts
           ? apiClient
               .get('/inventory/products?limit=200')
               .then((r) => r.data?.data || r.data?.items || (Array.isArray(r.data) ? r.data : []))
           : Promise.resolve(propProducts),
-      ])
-        .then(([sups, prods]) => {
-          if (shouldFetchSuppliers) setSuppliers(sups);
-          if (shouldFetchProducts) setAvailableProducts(prods);
-        })
-        .catch((err) => {
-          console.error('Lỗi tải danh sách nhà cung cấp / sản phẩm:', err);
-        })
-        .finally(() => {
-          setLoadingCatalog(false);
-          setCatalogReady(true);
-        });
+      ]).then(([supsRes, prodsRes]) => {
+        if (cancelled) return;
+        if (shouldFetchSuppliers && supsRes.status === 'fulfilled') {
+          setSuppliers(supsRes.value || []);
+        }
+        if (shouldFetchProducts && prodsRes.status === 'fulfilled') {
+          setAvailableProducts(prodsRes.value || []);
+        }
+        setLoadingCatalog(false);
+        setCatalogReady(true);
+      });
     } else {
+      setLoadingCatalog(false);
       setCatalogReady(true);
     }
 
     return () => {
+      cancelled = true;
       document.body.style.overflow = prevOverflow || 'auto';
+      window.removeEventListener('keydown', onKeyDown);
     };
   }, [isOpen, propSuppliers, propProducts]);
 
-  // Initialize form cleanly once per open (waiting until suppliers catalog is loaded)
+  // Initialize form cleanly once per open (strictly AFTER catalog is loaded)
   useEffect(() => {
-    if (!isOpen || didInitRef.current) return;
-    if (!catalogReady && suppliers.length === 0) return;
+    if (!isOpen || !catalogReady || loadingCatalog || didInitRef.current) return;
 
     let resolvedSupplierId = initialSupplierId || '';
     let initialItems = [createEmptyItem()];
 
-    if (initialProductId && suppliers.length > 0) {
+    if ((initialProductId || initialProduct?.sku) && suppliers.length > 0) {
       const targetSuppliers = suppliers.filter((s) =>
-        (s.products || []).some((sp) => sp.productId === initialProductId),
+        (s.products || []).some((sp) => matchesTargetProduct(sp, initialProductId, initialProduct)),
       );
       const chosenSupplier =
         (resolvedSupplierId && targetSuppliers.find((s) => s.id === resolvedSupplierId)) ||
@@ -136,11 +154,13 @@ const CreatePurchaseOrderModal = ({
 
       if (chosenSupplier) {
         resolvedSupplierId = chosenSupplier.id;
-        const catalogEntry = (chosenSupplier.products || []).find(
-          (sp) => sp.productId === initialProductId,
+        const catalogEntry = (chosenSupplier.products || []).find((sp) =>
+          matchesTargetProduct(sp, initialProductId, initialProduct),
         );
         const invProduct =
-          availableProducts.find((p) => p.id === initialProductId) || initialProduct;
+          availableProducts.find(
+            (p) => p.id === initialProductId || (initialProduct?.sku && p.sku === initialProduct.sku),
+          ) || initialProduct;
 
         if (catalogEntry) {
           initialItems = [
@@ -171,6 +191,7 @@ const CreatePurchaseOrderModal = ({
   }, [
     isOpen,
     catalogReady,
+    loadingCatalog,
     suppliers,
     availableProducts,
     initialSupplierId,
@@ -186,10 +207,10 @@ const CreatePurchaseOrderModal = ({
   const supplierCatalogProducts = selectedSupplierObj?.products || [];
 
   // Put suppliers carrying initialProductId first so user sees best matches immediately
-  const orderedSuppliers = initialProductId
+  const orderedSuppliers = initialProductId || initialProduct?.sku
     ? [...suppliers].sort((a, b) => {
-        const aHas = (a.products || []).some((sp) => sp.productId === initialProductId) ? 1 : 0;
-        const bHas = (b.products || []).some((sp) => sp.productId === initialProductId) ? 1 : 0;
+        const aHas = (a.products || []).some((sp) => matchesTargetProduct(sp, initialProductId, initialProduct)) ? 1 : 0;
+        const bHas = (b.products || []).some((sp) => matchesTargetProduct(sp, initialProductId, initialProduct)) ? 1 : 0;
         return bHas - aHas;
       })
     : suppliers;
@@ -199,8 +220,8 @@ const CreatePurchaseOrderModal = ({
     const catalog = sup?.products || [];
 
     // Keep preselected product if newly selected supplier also supplies it
-    if (initialProductId) {
-      const matchInNewSup = catalog.find((sp) => sp.productId === initialProductId);
+    if (initialProductId || initialProduct?.sku) {
+      const matchInNewSup = catalog.find((sp) => matchesTargetProduct(sp, initialProductId, initialProduct));
       if (matchInNewSup) {
         const invProduct =
           availableProducts.find((p) => p.id === initialProductId) || initialProduct;
@@ -481,8 +502,8 @@ const CreatePurchaseOrderModal = ({
                   </option>
                   {orderedSuppliers.map((s) => {
                     const suppliesTarget =
-                      initialProductId &&
-                      (s.products || []).some((sp) => sp.productId === initialProductId);
+                      (initialProductId || initialProduct?.sku) &&
+                      (s.products || []).some((sp) => matchesTargetProduct(sp, initialProductId, initialProduct));
                     return (
                       <option key={s.id} value={s.id}>
                         {s.name} ({s.code}) - {s.products?.length || 0} SP

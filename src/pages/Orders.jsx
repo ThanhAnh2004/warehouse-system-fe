@@ -34,12 +34,24 @@ const STATUS_COLORS = {
 
 const STEP_LABELS_VI = {
   ORDER_CREATED: 'Khởi tạo đơn hàng',
+  ORDER_INIT: 'Khởi tạo đơn hàng',
   STOCK_RESERVED: 'Giữ chỗ tồn kho',
+  INVENTORY_RESERVE: 'Giữ chỗ tồn kho',
   SAGA_ALLOCATED: 'Xác nhận đủ hàng (Sẵn sàng xuất kho)',
+  PICK_LIST_DISPATCH: 'Chuẩn bị & Xuất kho (Cửa 02)',
   ORDER_PACKED: 'Đã đóng gói hàng',
   ORDER_DISPATCHED: 'Đã xuất kho (Cửa 02)',
+  SAGA_COMPLETED: 'Hoàn tất đơn hàng',
   SAGA_COMPENSATED: 'Hoàn trả tồn kho (Thiếu hàng)',
+  COMPENSATE_INVENTORY: 'Hoàn trả tồn kho (Thiếu hàng)',
+  OUT_OF_STOCK: 'Hết hàng — Không đủ tồn kho',
   ORDER_CANCELLED: 'Hủy đơn & Hoàn trả tồn kho',
+};
+
+const formatUnitVi = (u) => {
+  const low = String(u || '').trim().toLowerCase();
+  if (!low || low === 'pcs' || low === 'piece' || low === 'pieces' || low === 'unit') return 'Chiếc';
+  return u;
 };
 
 const isReadyForDispatch = (status) =>
@@ -53,7 +65,9 @@ const formatStepActionVi = (action) => {
     .replace('(100% Allocated). Sinh phiếu soạn hàng.', 'và sẵn sàng xuất kho qua Cửa 02.')
     .replace('[CẢNG A] CỬA XUẤT HÀNG (CỬA 02 - OUT)', 'Cửa Xuất Hàng (Cửa 02)')
     .replace('Hoàn tất toàn bộ chu trình Saga.', 'Hoàn tất đơn hàng.')
-    .replace('Saga bù trừ hoàn trả', 'Hệ thống đã hoàn trả');
+    .replace('Saga bù trừ hoàn trả', 'Hệ thống đã hoàn trả')
+    .replace(/\bOUT_OF_STOCK\b/g, 'Hết hàng')
+    .replace(/\bpcs\b/gi, 'Chiếc');
 };
 
 const formatVND = (amount) =>
@@ -72,15 +86,23 @@ const Orders = () => {
   const [showDetailModal, setShowDetailModal] = useState(false);
   const [selectedOrder, setSelectedOrder] = useState(null);
 
-  // Lock body scroll when modal is active
+  // Lock body scroll & handle Escape key when modal is active
   useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        if (showDetailModal) setShowDetailModal(false);
+        else if (showCreateModal) setShowCreateModal(false);
+      }
+    };
     if (showCreateModal || showDetailModal) {
       document.body.style.overflow = 'hidden';
+      window.addEventListener('keydown', onKeyDown);
     } else {
       document.body.style.overflow = 'auto';
     }
     return () => {
       document.body.style.overflow = 'auto';
+      window.removeEventListener('keydown', onKeyDown);
     };
   }, [showCreateModal, showDetailModal]);
 
@@ -179,22 +201,59 @@ const Orders = () => {
 
   const handleCreateOrder = async (e) => {
     e.preventDefault();
+    if (!orderForm.customerName.trim()) {
+      showAlert('Vui lòng nhập tên khách hàng hoặc người nhận hàng!', 'warning', 'Thiếu Thông Tin');
+      return;
+    }
+
+    const cleanPhone = (orderForm.customerPhone || '').replace(/[\s.-]/g, '');
+    if (cleanPhone && !/^0\d{9,10}$/.test(cleanPhone)) {
+      showAlert(
+        'Số điện thoại liên hệ không hợp lệ! Vui lòng nhập 10–11 chữ số bắt đầu bằng số 0 (VD: 0987654321).',
+        'warning',
+        'Sai Định Dạng Số Điện Thoại',
+      );
+      return;
+    }
+
+    const validItems = orderForm.items
+      .filter((i) => i.productId)
+      .map((it) => ({
+        ...it,
+        quantity: Math.max(1, Number(it.quantity) || 1),
+        unitPrice: Number(it.unitPrice) || 0,
+      }));
+    if (validItems.length === 0) {
+      showAlert('Vui lòng chọn ít nhất một sản phẩm cho đơn hàng!', 'warning', 'Chưa Chọn Sản Phẩm');
+      return;
+    }
+
+    // Validate available stock across all lines (aggregating duplicate SKUs)
+    const requestedByProduct = {};
+    validItems.forEach((it) => {
+      requestedByProduct[it.productId] = (requestedByProduct[it.productId] || 0) + it.quantity;
+    });
+    for (const [pid, reqQty] of Object.entries(requestedByProduct)) {
+      const prod = availableProducts.find((p) => p.id === pid);
+      const avail = Number(prod?.quantity ?? 0);
+      if (prod && reqQty > avail) {
+        showAlert(
+          `Sản phẩm "${prod.name}" (${prod.sku}) chỉ còn ${avail} ${formatUnitVi(prod.unit)} khả dụng trong kho (bạn đang đặt ${reqQty}). Vui lòng điều chỉnh lại số lượng!`,
+          'warning',
+          'Vượt Quá Tồn Kho Khả Dụng',
+        );
+        return;
+      }
+    }
+
     try {
       setSubmitting(true);
       setOrderFeedback(null);
-      const validItems = orderForm.items
-        .filter((i) => i.productId)
-        .map((it) => ({
-          ...it,
-          unitPrice: Number(it.unitPrice) || 0,
-        }));
-      if (validItems.length === 0) {
-        showAlert('Vui lòng chọn ít nhất một sản phẩm cho đơn hàng!');
-        return;
-      }
 
       const res = await apiClient.post('/orders', {
         ...orderForm,
+        customerName: orderForm.customerName.trim(),
+        customerPhone: orderForm.customerPhone.trim(),
         shippingFee,
         totalAmount: calculatedOrderTotal,
         items: validItems,
@@ -203,6 +262,7 @@ const Orders = () => {
       const created = res.data;
       setOrderFeedback(created);
       fetchOrders();
+      fetchProducts();
 
       if (created.status === 'ALLOCATED') {
         setTimeout(() => {
@@ -220,7 +280,7 @@ const Orders = () => {
         }, 2000);
       }
     } catch (err) {
-      showAlert('Lỗi tạo đơn hàng: ' + (err.response?.data?.message || err.message));
+      showAlert('Lỗi tạo đơn hàng: ' + (err.response?.data?.message || err.message), 'error', 'Lỗi');
     } finally {
       setSubmitting(false);
     }
@@ -494,7 +554,7 @@ const Orders = () => {
                         )}
 
                         {ready &&
-                          (isSystemAdmin || hasPermission('orders:create') || hasPermission('orders:dispatch')) && (
+                          (isSystemAdmin || hasPermission('orders:create')) && (
                             <button
                               className="btn btn-sm btn-outline"
                               title="Hủy đơn và hoàn trả tồn kho giữ chỗ"
@@ -586,7 +646,7 @@ const Orders = () => {
               </button>
             </div>
 
-            <form onSubmit={handleCreateOrder} style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, overflow: 'hidden', margin: 0 }}>
+            <form noValidate onSubmit={handleCreateOrder} style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, overflow: 'hidden', margin: 0 }}>
               {/* Scrollable Body */}
               <div style={{ flex: 1, overflowY: 'auto', padding: '1.25rem 1.75rem' }}>
                 {/* Order Feedback Alert */}
@@ -732,79 +792,114 @@ const Orders = () => {
 
                   {orderForm.items.map((item, idx) => {
                     const lineTotal = (Number(item.quantity) || 0) * (Number(item.unitPrice) || 0);
+                    const selectedProd = availableProducts.find((p) => p.id === item.productId);
+                    const availQty = selectedProd ? Number(selectedProd.quantity ?? 0) : null;
+                    const totalRequestedForSku = item.productId
+                      ? orderForm.items
+                          .filter((it) => it.productId === item.productId)
+                          .reduce((s, it) => s + (Number(it.quantity) || 0), 0)
+                      : 0;
+                    const exceedsStock = selectedProd && totalRequestedForSku > availQty;
+
                     return (
-                      <div
-                        key={idx}
-                        style={{
-                          display: 'grid',
-                          gridTemplateColumns: '2.5fr 1fr 1.2fr 1.2fr 40px',
-                          gap: '0.75rem',
-                          alignItems: 'center',
-                          marginBottom: '0.65rem',
-                          padding: '0.35rem 0',
-                        }}
-                      >
-                        <select
-                          required
-                          className="input select"
-                          value={item.productId}
-                          onChange={(e) => handleProductSelect(idx, e.target.value)}
-                          style={{ fontSize: '0.88rem' }}
+                      <div key={idx} style={{ marginBottom: '0.65rem' }}>
+                        <div
+                          style={{
+                            display: 'grid',
+                            gridTemplateColumns: '2.5fr 1fr 1.2fr 1.2fr 40px',
+                            gap: '0.75rem',
+                            alignItems: 'center',
+                            padding: '0.35rem 0',
+                          }}
                         >
-                          <option value="">-- Chọn sản phẩm --</option>
-                          {availableProducts.map((p) => (
-                            <option key={p.id} value={p.id}>
-                              {p.name} ({p.sku})
-                            </option>
-                          ))}
-                        </select>
+                          <select
+                            required
+                            className="input select"
+                            value={item.productId}
+                            onChange={(e) => handleProductSelect(idx, e.target.value)}
+                            style={{ fontSize: '0.86rem' }}
+                          >
+                            <option value="">-- Chọn sản phẩm --</option>
+                            {availableProducts.map((p) => {
+                              const stockNum = Number(p.quantity ?? 0);
+                              return (
+                                <option key={p.id} value={p.id} disabled={stockNum <= 0}>
+                                  {p.name} ({p.sku}) — Tồn: {stockNum} {formatUnitVi(p.unit)}
+                                  {stockNum <= 0 ? ' [Hết hàng]' : ''}
+                                </option>
+                              );
+                            })}
+                          </select>
 
-                        <input
-                          type="number"
-                          min="1"
-                          required
-                          className="input"
-                          value={item.quantity}
-                          onChange={(e) => handleQuantityChange(idx, e.target.value)}
-                          style={{ textAlign: 'center', fontWeight: 700 }}
-                        />
+                          <input
+                            type="number"
+                            min="1"
+                            max={availQty > 0 ? availQty : undefined}
+                            required
+                            className="input"
+                            value={item.quantity}
+                            onChange={(e) => handleQuantityChange(idx, e.target.value)}
+                            style={{
+                              textAlign: 'center',
+                              fontWeight: 700,
+                              borderColor: exceedsStock ? '#dc2626' : undefined,
+                              color: exceedsStock ? '#dc2626' : undefined,
+                            }}
+                          />
 
-                        <input
-                          type="number"
-                          min="0"
-                          className="input"
-                          value={item.unitPrice ?? ''}
-                          placeholder="0"
-                          onChange={(e) => handlePriceChange(idx, e.target.value)}
-                          style={{ textAlign: 'right' }}
-                        />
+                          <input
+                            type="number"
+                            min="0"
+                            className="input"
+                            value={item.unitPrice ?? ''}
+                            placeholder="0"
+                            onChange={(e) => handlePriceChange(idx, e.target.value)}
+                            style={{ textAlign: 'right' }}
+                          />
 
-                        <div style={{ textAlign: 'right', fontWeight: 700, fontSize: '0.9rem', color: 'var(--text-primary)' }}>
-                          {formatVND(lineTotal)}
+                          <div style={{ textAlign: 'right', fontWeight: 700, fontSize: '0.9rem', color: 'var(--text-primary)' }}>
+                            {formatVND(lineTotal)}
+                          </div>
+
+                          <div>
+                            {orderForm.items.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() => removeOrderItem(idx)}
+                                style={{
+                                  background: '#fee2e2',
+                                  border: 'none',
+                                  color: '#ef4444',
+                                  borderRadius: 8,
+                                  width: 32,
+                                  height: 32,
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  cursor: 'pointer',
+                                }}
+                              >
+                                <Trash2 size={15} />
+                              </button>
+                            )}
+                          </div>
                         </div>
 
-                        <div>
-                          {orderForm.items.length > 1 && (
-                            <button
-                              type="button"
-                              onClick={() => removeOrderItem(idx)}
-                              style={{
-                                background: '#fee2e2',
-                                border: 'none',
-                                color: '#ef4444',
-                                borderRadius: 8,
-                                width: 32,
-                                height: 32,
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                cursor: 'pointer',
-                              }}
-                            >
-                              <Trash2 size={15} />
-                            </button>
-                          )}
-                        </div>
+                        {selectedProd && (
+                          <div
+                            style={{
+                              fontSize: '0.76rem',
+                              marginTop: '0.15rem',
+                              paddingLeft: '0.25rem',
+                              color: exceedsStock ? '#dc2626' : 'var(--text-secondary)',
+                              fontWeight: exceedsStock ? 600 : 400,
+                            }}
+                          >
+                            {exceedsStock
+                              ? `⚠ Vượt quá tồn kho khả dụng! Hiện tại chỉ còn ${availQty} ${formatUnitVi(selectedProd.unit)} (đang yêu cầu ${totalRequestedForSku}).`
+                              : `Tồn kho khả dụng: ${availQty} ${formatUnitVi(selectedProd.unit)}`}
+                          </div>
+                        )}
                       </div>
                     );
                   })}
@@ -941,8 +1036,9 @@ const Orders = () => {
                   </div>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
                     {selectedOrder.items.map((it) => {
-                      const prodUnit =
-                        availableProducts.find((p) => p.id === it.productId)?.unit || 'chiếc';
+                      const prodUnit = formatUnitVi(
+                        availableProducts.find((p) => p.id === it.productId)?.unit,
+                      );
                       return (
                         <div
                           key={it.id || it.sku}
@@ -977,6 +1073,55 @@ const Orders = () => {
                       );
                     })}
                   </div>
+
+                  {/* Financial Breakdown: Items + Shipping + Total */}
+                  {(() => {
+                    const detailItemsSubtotal = (selectedOrder.items || []).reduce(
+                      (sum, it) => sum + Number(it.subtotal || (Number(it.quantity) || 0) * (Number(it.unitPrice) || 0)),
+                      0,
+                    );
+                    const totalAmt = Number(selectedOrder.totalAmount) || 0;
+                    const detailShippingFee =
+                      selectedOrder.shippingFee !== undefined && selectedOrder.shippingFee !== null
+                        ? Number(selectedOrder.shippingFee)
+                        : Math.max(0, totalAmt - detailItemsSubtotal);
+
+                    return (
+                      <div
+                        style={{
+                          marginTop: '0.75rem',
+                          paddingTop: '0.7rem',
+                          borderTop: '1px dashed var(--border-color)',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: '0.3rem',
+                          fontSize: '0.83rem',
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--text-secondary)' }}>
+                          <span>Tiền hàng:</span>
+                          <strong style={{ color: 'var(--text-primary)' }}>{formatVND(detailItemsSubtotal)}</strong>
+                        </div>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--text-secondary)' }}>
+                          <span>Phí vận chuyển ({selectedOrder.priority === 'HIGH' ? 'Hỏa tốc' : 'Tiêu chuẩn'}):</span>
+                          <strong style={{ color: 'var(--text-primary)' }}>+{formatVND(detailShippingFee)}</strong>
+                        </div>
+                        <div
+                          style={{
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            paddingTop: '0.35rem',
+                            marginTop: '0.15rem',
+                            borderTop: '1px solid var(--border-color)',
+                            fontSize: '0.92rem',
+                          }}
+                        >
+                          <span style={{ fontWeight: 700, color: 'var(--text-primary)' }}>Tổng thanh toán:</span>
+                          <strong style={{ color: 'var(--accent-primary)', fontSize: '1rem' }}>{formatVND(totalAmt)}</strong>
+                        </div>
+                      </div>
+                    );
+                  })()}
                 </div>
               )}
 
@@ -1029,7 +1174,7 @@ const Orders = () => {
             <div style={{ flexShrink: 0, display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTop: '1px solid var(--border-color)', padding: '1rem 1.5rem', background: 'var(--bg-secondary, #ffffff)', gap: '0.75rem', flexWrap: 'wrap' }}>
               <div>
                 {isReadyForDispatch(selectedOrder.status) &&
-                  (isSystemAdmin || hasPermission('orders:create') || hasPermission('orders:dispatch')) && (
+                  (isSystemAdmin || hasPermission('orders:create')) && (
                     <button
                       className="btn btn-outline"
                       onClick={() => handleCancelOrder(selectedOrder)}

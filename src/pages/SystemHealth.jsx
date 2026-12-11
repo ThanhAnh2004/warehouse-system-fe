@@ -9,7 +9,7 @@ const CATEGORY_META = {
   microservice: { label: 'Microservice', icon: Server },
   python: { label: 'Dịch Vụ AI Python', icon: Cpu },
   database: { label: 'Cơ Sở Dữ Liệu', icon: Database },
-  broker: { label: 'Event Streaming & Broker', icon: Box },
+  broker: { label: 'Message Broker (RabbitMQ)', icon: Box },
 };
 
 const SystemHealth = () => {
@@ -137,7 +137,7 @@ const SystemHealth = () => {
                 Danh Sách Dịch Vụ Hạ Tầng & Microservices
               </h2>
               <p style={{ margin: '0.25rem 0 0', fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
-                Tự động kiểm tra sức khỏe Heartbeat & TCP Ping thời gian thực toàn bộ 11 Containers
+                Tự động kiểm tra sức khỏe Heartbeat &amp; TCP Ping thời gian thực toàn bộ {summary?.total || data?.services?.length || 10} dịch vụ hạ tầng
               </p>
             </div>
             <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>

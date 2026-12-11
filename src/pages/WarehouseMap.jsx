@@ -55,6 +55,12 @@ const PRODUCT_PALETTE = [
   '#e11d48',
 ];
 
+const formatUnitVi = (u) => {
+  const low = String(u || '').trim().toLowerCase();
+  if (!low || low === 'pcs' || low === 'piece' || low === 'pieces' || low === 'unit') return 'Chiếc';
+  return u;
+};
+
 const getImageUrl = (url) => {
   if (!url) return null;
   if (url.startsWith('http://') || url.startsWith('https://')) return url;
@@ -124,6 +130,21 @@ const WarehouseMap = () => {
     document.addEventListener('click', handleClickOutside);
     return () => document.removeEventListener('click', handleClickOutside);
   }, []);
+
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        if (showUnallocatedModal) setShowUnallocatedModal(false);
+        else if (selectedRack) {
+          setSelectedRack(null);
+          setRelocateItem(null);
+          setShowAddForm(false);
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [selectedRack, showUnallocatedModal]);
 
   useEffect(() => {
     setRelocateItem(null);
@@ -583,7 +604,7 @@ const WarehouseMap = () => {
       </div>
 
       {/* Filter and AI Smart Putaway Section */}
-      <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '1.25rem', marginBottom: '1.5rem' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.45fr) minmax(340px, 1fr)', gap: '1.25rem', marginBottom: '1.5rem' }}>
         {/* Left: Zone Filters & Search */}
         <div className="glass-card" style={{ padding: '1.25rem', position: 'relative', overflow: 'visible', zIndex: 50 }}>
           <div style={{ display: 'flex', gap: '0.75rem', marginBottom: '1rem', flexWrap: 'wrap', alignItems: 'center' }}>
@@ -708,8 +729,8 @@ const WarehouseMap = () => {
             <strong style={{ fontSize: '0.95rem' }}>Gợi Ý Vị Trí Cất Hàng</strong>
           </div>
 
-          <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '0.75rem', position: 'relative' }}>
-            <div style={{ position: 'relative', flex: 1 }}>
+          <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '0.75rem', position: 'relative', alignItems: 'center' }}>
+            <div style={{ position: 'relative', flex: 1, minWidth: 0 }}>
               <input
                 type="text"
                 className="form-input"
@@ -721,7 +742,14 @@ const WarehouseMap = () => {
                   setShowPutawayDropdown(true);
                 }}
                 onFocus={() => setShowPutawayDropdown(true)}
-                style={{ fontSize: '0.8rem', paddingRight: putawayProductId ? '2.5rem' : '0.5rem' }}
+                title={putawaySearch}
+                style={{
+                  fontSize: '0.82rem',
+                  paddingRight: putawayProductId ? '4.5rem' : '0.65rem',
+                  textOverflow: 'ellipsis',
+                  overflow: 'hidden',
+                  whiteSpace: 'nowrap',
+                }}
               />
 
               {putawayProductId && (
@@ -734,17 +762,19 @@ const WarehouseMap = () => {
                   }}
                   style={{
                     position: 'absolute',
-                    right: '4px',
+                    right: '6px',
                     top: '50%',
                     transform: 'translateY(-50%)',
-                    background: 'rgba(239, 68, 68, 0.15)',
-                    color: '#ef4444',
-                    border: 'none',
-                    borderRadius: '4px',
-                    fontSize: '0.7rem',
-                    padding: '2px 5px',
+                    background: 'rgba(239, 68, 68, 0.14)',
+                    color: '#dc2626',
+                    border: '1px solid rgba(239, 68, 68, 0.28)',
+                    borderRadius: '6px',
+                    fontSize: '0.72rem',
+                    padding: '2px 7px',
                     fontWeight: 700,
-                    cursor: 'pointer'
+                    cursor: 'pointer',
+                    whiteSpace: 'nowrap',
+                    lineHeight: 1.35,
                   }}
                 >
                   ✕ Đổi
@@ -974,10 +1004,10 @@ const WarehouseMap = () => {
             <thead>
               <tr style={{ background: 'var(--bg-primary)', borderBottom: '2px solid var(--border-color)' }}>
                 <th style={{ padding: '0.85rem' }}>MÃ VỊ TRÍ</th>
-                <th style={{ padding: '0.85rem' }}>KỆ HÀNG (RACK)</th>
+                <th style={{ padding: '0.85rem' }}>KỆ HÀNG</th>
                 <th style={{ padding: '0.85rem' }}>VỊ TRÍ TẦNG</th>
-                <th style={{ padding: '0.85rem' }}>PHÂN KHU (ZONE)</th>
-                <th style={{ padding: '0.85rem' }}>MẶT HÀNG LƯU TRỮ (MULTI-SKU)</th>
+                <th style={{ padding: '0.85rem' }}>PHÂN KHU</th>
+                <th style={{ padding: '0.85rem' }}>MẶT HÀNG LƯU TRỮ</th>
                 <th style={{ padding: '0.85rem' }}>SỐ LƯỢNG / SỨC CHỨA</th>
                 <th style={{ padding: '0.85rem' }}>TẢI TRỌNG</th>
                 <th style={{ padding: '0.85rem' }}>TRẠNG THÁI</th>
@@ -1031,17 +1061,17 @@ const WarehouseMap = () => {
                       </span> / {loc.maxCapacity} món ({loc.occupancyRate}%)
                     </td>
                     <td style={{ padding: '0.85rem', fontSize: '0.85rem' }}>{Number(loc.maxWeightKg).toFixed(1)} kg</td>
-                    <td style={{ padding: '0.85rem' }}>
+                    <td style={{ padding: '0.85rem', whiteSpace: 'nowrap' }}>
                       {isFull ? (
-                        <span className="badge" style={{ background: 'rgba(239, 68, 68, 0.15)', color: '#ef4444', fontWeight: 700, padding: '0.3rem 0.6rem', borderRadius: '20px', fontSize: '0.72rem' }}>
+                        <span className="badge" style={{ background: 'rgba(239, 68, 68, 0.15)', color: '#ef4444', fontWeight: 700, padding: '0.3rem 0.65rem', borderRadius: '20px', fontSize: '0.72rem', whiteSpace: 'nowrap' }}>
                           🔴 ĐẦY TẦNG (100%)
                         </span>
                       ) : isHigh ? (
-                        <span className="badge" style={{ background: 'rgba(245, 158, 11, 0.15)', color: '#f59e0b', fontWeight: 700, padding: '0.3rem 0.6rem', borderRadius: '20px', fontSize: '0.72rem' }}>
-                          🟡 SẮP ĐẦY (Trống {remaining})
+                        <span className="badge" style={{ background: 'rgba(245, 158, 11, 0.15)', color: '#f59e0b', fontWeight: 700, padding: '0.3rem 0.65rem', borderRadius: '20px', fontSize: '0.72rem', whiteSpace: 'nowrap' }}>
+                          🟡 SẮP ĐẦY (Trống {remaining} ô)
                         </span>
                       ) : (
-                        <span className="badge" style={{ background: 'rgba(16, 185, 129, 0.15)', color: '#10b981', fontWeight: 700, padding: '0.3rem 0.6rem', borderRadius: '20px', fontSize: '0.72rem' }}>
+                        <span className="badge" style={{ background: 'rgba(16, 185, 129, 0.15)', color: '#10b981', fontWeight: 700, padding: '0.3rem 0.65rem', borderRadius: '20px', fontSize: '0.72rem', whiteSpace: 'nowrap' }}>
                           🟢 TRỐNG {remaining} Ô
                         </span>
                       )}
@@ -1275,7 +1305,7 @@ const WarehouseMap = () => {
                           <option value="">-- Chọn sản phẩm trong hàng chờ phân kệ ({filteredQueue.length}) --</option>
                           {filteredQueue.map((p) => (
                             <option key={p.productId} value={p.productId}>
-                              {p.name} ({p.sku}) — Chờ kệ: {p.unallocatedQty} {p.unit || 'Chiếc'}
+                              {p.name} ({p.sku}) — Chờ kệ: {p.unallocatedQty} {formatUnitVi(p.unit)}
                             </option>
                           ))}
                         </select>
@@ -1285,7 +1315,7 @@ const WarehouseMap = () => {
                         <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: '0.75rem', alignItems: 'end', marginBottom: '0.75rem' }}>
                           <div>
                             <label style={{ display: 'block', fontSize: '0.75rem', color: 'var(--text-secondary)', marginBottom: '0.25rem', fontWeight: 600 }}>
-                              Số lượng xếp lên kệ (Chờ kệ: {chosenProd.unallocatedQty} {chosenProd.unit || 'Chiếc'} | Tối đa có thể xếp: {maxAllowed}):
+                              Số lượng xếp lên kệ (Chờ kệ: {chosenProd.unallocatedQty} {formatUnitVi(chosenProd.unit)} | Tối đa có thể xếp: {maxAllowed}):
                             </label>
                             <input
                               type="number"
@@ -1432,7 +1462,7 @@ const WarehouseMap = () => {
                 </div>
                 <div>
                   <h3 style={{ margin: 0, fontSize: '1.25rem', fontWeight: 700, color: 'var(--text-primary)' }}>Sản Phẩm Đang Chờ Phân Kệ Kho</h3>
-                  <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--text-secondary)' }}>Danh sách hàng mới nhập chưa được sắp xếp vào các vị trí kệ kho thực tế (Unallocated Stock)</p>
+                  <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--text-secondary)' }}>Danh sách hàng mới nhập chưa được sắp xếp vào các vị trí kệ kho thực tế</p>
                 </div>
               </div>
               <button className="btn btn-outline" style={{ padding: '0.4rem', borderRadius: '8px' }} onClick={() => setShowUnallocatedModal(false)}>
@@ -1449,7 +1479,7 @@ const WarehouseMap = () => {
               <div style={{ background: 'var(--bg-primary)', padding: '1rem', borderRadius: '10px', border: '1px solid var(--border-color)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>Tổng số lượng chờ cất kho:</span>
                 <strong style={{ fontSize: '1.1rem', color: 'var(--accent-primary)' }}>
-                  {unallocatedProducts.reduce((sum, p) => sum + p.unallocatedQty, 0)} {unallocatedProducts[0]?.unit || 'Chiếc'}
+                  {unallocatedProducts.reduce((sum, p) => sum + p.unallocatedQty, 0)} {formatUnitVi(unallocatedProducts[0]?.unit)}
                 </strong>
               </div>
             </div>

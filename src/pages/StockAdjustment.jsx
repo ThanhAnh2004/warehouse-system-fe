@@ -6,7 +6,7 @@ import { useDialog } from '../context/DialogContext';
 import { ClipboardList, AlertTriangle, Send, PackageMinus, PackagePlus, Edit2, Trash2, X, Save, Calendar } from 'lucide-react';
 
 const ADJUSTMENT_TYPES = [
-  { key: 'DAMAGED', label: 'Hàng hư hỏng / Bổ vỡ', direction: 'OUTBOUND' },
+  { key: 'DAMAGED', label: 'Hàng hư hỏng / Đổ vỡ', direction: 'OUTBOUND' },
   { key: 'LOST', label: 'Thất thoát / Thất lạc', direction: 'OUTBOUND' },
   { key: 'EXPIRED', label: 'Hết hạn sử dụng', direction: 'OUTBOUND' },
   { key: 'FOUND', label: 'Phát hiện dôi dư', direction: 'INBOUND' },
@@ -44,15 +44,23 @@ const StockAdjustment = () => {
   const [deletingTx, setDeletingTx] = useState(null);
   const [deletingLoading, setDeletingLoading] = useState(false);
 
-  // Lock body scroll when modal is active
+  // Lock body scroll & handle Escape key when modal is active
   useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        if (deletingTx) setDeletingTx(null);
+        else if (editingTx) setEditingTx(null);
+      }
+    };
     if (editingTx || deletingTx) {
       document.body.style.overflow = 'hidden';
+      window.addEventListener('keydown', onKeyDown);
     } else {
       document.body.style.overflow = 'auto';
     }
     return () => {
       document.body.style.overflow = 'auto';
+      window.removeEventListener('keydown', onKeyDown);
     };
   }, [editingTx, deletingTx]);
 
@@ -231,7 +239,7 @@ const StockAdjustment = () => {
 
   return (
     <div className="animate-slide-up" style={{ paddingBottom: '3rem' }}>
-      <div className="page-header" style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '2rem' }}>
+      <div className="page-header" style={{ display: 'flex', justifyContent: 'flex-start', alignItems: 'center', gap: '0.75rem', marginBottom: '2rem' }}>
         <ClipboardList size={28} color="var(--accent-primary)" />
         <h1 className="text-title" style={{ marginBottom: 0 }}>Kiểm Kê Kho & Báo Cáo Sự Cố</h1>
       </div>
@@ -254,7 +262,7 @@ const StockAdjustment = () => {
             </div>
           )}
 
-          <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+          <form noValidate onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
             <div>
               <label className="text-subtitle" style={{ fontSize: '0.85rem', display: 'block', marginBottom: '0.35rem' }}>Sản Phẩm</label>
               <input
@@ -506,7 +514,7 @@ const StockAdjustment = () => {
               </button>
             </div>
 
-            <form onSubmit={handleSaveEdit} style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+            <form noValidate onSubmit={handleSaveEdit} style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
               <div style={{ background: 'var(--bg-primary, rgba(0,0,0,0.03))', padding: '0.85rem 1rem', borderRadius: '10px', border: '1px solid var(--border-color)' }}>
                 <label className="text-subtitle" style={{ fontSize: '0.78rem', textTransform: 'uppercase', letterSpacing: '0.5px', color: 'var(--text-secondary)', display: 'block', marginBottom: '0.25rem' }}>Sản Phẩm Điều Chỉnh</label>
                 <div style={{ fontWeight: 700, fontSize: '0.98rem', color: 'var(--text-primary)' }}>

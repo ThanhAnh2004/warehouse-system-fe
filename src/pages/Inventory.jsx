@@ -16,8 +16,22 @@ const CATEGORY_CONFIG = [
   { key: 'Tủ lạnh & Điện lạnh', label: '❄️ Tủ lạnh & Điện lạnh', color: '#06b6d4', bg: 'rgba(6, 182, 212, 0.12)' },
   { key: 'Máy giặt & Gia dụng lớn', label: '🧺 Máy giặt & Gia dụng', color: '#f59e0b', bg: 'rgba(245, 158, 11, 0.12)' },
   { key: 'Phụ kiện & Thiết bị đeo', label: '🎧 Phụ kiện & Đeo', color: '#8b5cf6', bg: 'rgba(139, 92, 246, 0.12)' },
-  { key: 'Linh kiện & Bán dẫn', label: '🔌 Linh kiện & Chipset', color: '#ec4899', bg: 'rgba(236, 72, 153, 0.12)' },
+  { key: 'Linh kiện & Bán dẫn', label: '🔌 Linh kiện & Bán dẫn', color: '#ec4899', bg: 'rgba(236, 72, 153, 0.12)' },
 ];
+
+const STOCK_STATUS_FILTERS = [
+  { key: 'ALL', label: 'Tất cả trạng thái tồn kho' },
+  { key: 'OUT_OF_STOCK', label: 'Hết hàng (0)' },
+  { key: 'LOW_STOCK', label: 'Dưới ngưỡng Min' },
+  { key: 'HEALTHY', label: 'An toàn' },
+  { key: 'OVERSTOCK', label: 'Dư thừa' },
+];
+
+const formatUnitVi = (u) => {
+  const low = String(u || '').trim().toLowerCase();
+  if (!low || low === 'pcs' || low === 'piece' || low === 'pieces' || low === 'unit') return 'Chiếc';
+  return u;
+};
 
 const getImageUrl = (url) => {
   if (!url) return null;
@@ -37,10 +51,12 @@ const Inventory = () => {
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('ALL');
+  const [stockStatusFilter, setStockStatusFilter] = useState('ALL');
   const [sortBy, setSortBy] = useState('createdAt');
   const [sortOrder, setSortOrder] = useState('DESC');
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [supplyPriceTouched, setSupplyPriceTouched] = useState(false);
 
   // Modal state
   const [showModal, setShowModal] = useState(false);
@@ -76,8 +92,12 @@ const Inventory = () => {
     setMinRationale(rationale);
   };
   useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape' && showModal) setShowModal(false);
+    };
     if (showModal) {
       document.body.style.overflow = 'hidden';
+      window.addEventListener('keydown', onKeyDown);
       if (canAssignSupplier) {
         apiClient
           .get('/procurement/suppliers')
@@ -86,9 +106,11 @@ const Inventory = () => {
       }
     } else {
       document.body.style.overflow = 'auto';
+      setSupplyPriceTouched(false);
     }
     return () => {
       document.body.style.overflow = 'auto';
+      window.removeEventListener('keydown', onKeyDown);
     };
   }, [showModal]);
 
@@ -96,7 +118,15 @@ const Inventory = () => {
     setLoading(true);
     try {
       const res = await apiClient.get('/inventory/products', {
-        params: { page, limit: 10, search, category: selectedCategory, sortBy, sortOrder }
+        params: {
+          page,
+          limit: 10,
+          search,
+          category: selectedCategory,
+          stockStatus: stockStatusFilter,
+          sortBy,
+          sortOrder,
+        }
       });
       setProducts(res.data.data);
       setTotal(res.data.total);
@@ -109,7 +139,7 @@ const Inventory = () => {
 
   useEffect(() => {
     fetchProducts();
-  }, [page, search, selectedCategory, sortBy, sortOrder]);
+  }, [page, search, selectedCategory, stockStatusFilter, sortBy, sortOrder]);
 
   const handleSort = (field) => {
     if (sortBy === field) {
@@ -210,7 +240,7 @@ const Inventory = () => {
       </div>
 
       <div className="glass-card mb-4" style={{ padding: '1rem' }}>
-        <div style={{ display: 'flex', gap: '0.6rem', overflowX: 'auto', paddingBottom: '0.5rem' }}>
+        <div className="inv-category-strip" style={{ display: 'flex', gap: '0.6rem', overflowX: 'auto', paddingBottom: '0.5rem' }}>
           {CATEGORY_CONFIG.map(cat => {
             const isSelected = selectedCategory === cat.key;
             return (
@@ -243,8 +273,8 @@ const Inventory = () => {
       </div>
 
       <div className="glass-card">
-        <div style={{ display: 'flex', gap: '1rem', marginBottom: '1.5rem', paddingBottom: '1rem', borderBottom: '1px solid var(--border-color)', flexWrap: 'wrap', alignItems: 'center' }}>
-          <div className="search-box" style={{ flex: 1, minWidth: '250px' }}>
+        <div style={{ display: 'flex', gap: '0.85rem', marginBottom: '1.5rem', paddingBottom: '1rem', borderBottom: '1px solid var(--border-color)', flexWrap: 'wrap', alignItems: 'center' }}>
+          <div className="search-box" style={{ flex: 1, minWidth: '240px' }}>
             <Search size={18} color="var(--text-secondary)" />
             <input
               type="text"
@@ -252,6 +282,23 @@ const Inventory = () => {
               value={search}
               onChange={(e) => { setSearch(e.target.value); setPage(1); }}
             />
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexShrink: 0 }}>
+            <Filter size={16} color="var(--text-secondary)" />
+            <select
+              aria-label="Lọc theo trạng thái tồn kho"
+              className="form-input"
+              value={stockStatusFilter}
+              onChange={(e) => { setStockStatusFilter(e.target.value); setPage(1); }}
+              style={{ width: '215px', padding: '0.55rem 0.75rem', fontSize: '0.86rem' }}
+            >
+              {STOCK_STATUS_FILTERS.map((st) => (
+                <option key={st.key} value={st.key}>{st.label}</option>
+              ))}
+            </select>
+            <span className="total-count" style={{ whiteSpace: 'nowrap' }}>
+              {total} sản phẩm
+            </span>
           </div>
         </div>
 
@@ -276,8 +323,11 @@ const Inventory = () => {
               ) : products.length === 0 ? (
                 <tr><td colSpan="9" style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-secondary)' }}>Không tìm thấy sản phẩm nào.</td></tr>
               ) : products.map((item) => {
-                const isLowStock = item.quantity <= (item.minStockLevel || 10);
-                const isOutOfStock = item.quantity === 0;
+                const minLevel = item.minStockLevel ?? 10;
+                const overThreshold = item.maxStockLevel != null ? Number(item.maxStockLevel) : Math.max(minLevel * 4, 50);
+                const isOutOfStock = Number(item.quantity || 0) <= 0;
+                const isLowStock = !isOutOfStock && Number(item.quantity || 0) < minLevel;
+                const isOverstock = Number(item.quantity || 0) > overThreshold;
 
                 return (
                   <tr key={item.id} style={{ cursor: 'pointer' }} onClick={() => navigate(`/products/${item.sku}`)}>
@@ -301,17 +351,19 @@ const Inventory = () => {
                     <td style={{ fontWeight: 600 }}>{item.name}</td>
                     <td><span className="badge badge-primary">{item.category}</span></td>
                     <td style={{ fontWeight: 600 }}>{item.price ? Number(item.price).toLocaleString('vi-VN') + ' VNĐ' : 'Chưa có giá'}</td>
-                    <td style={{ fontWeight: 700, color: isOutOfStock ? 'var(--danger)' : isLowStock ? 'var(--warning)' : 'var(--text-primary)' }}>
+                    <td style={{ fontWeight: 700, color: isOutOfStock ? 'var(--danger)' : isLowStock ? 'var(--warning)' : isOverstock ? '#6366f1' : 'var(--text-primary)' }}>
                       {item.quantity}
                     </td>
-                    <td>{item.unit || 'Chiếc'}</td>
+                    <td>{formatUnitVi(item.unit)}</td>
                     <td>
                       {isOutOfStock ? (
-                        <span className="badge badge-danger">Hết Hàng (0)</span>
+                        <span className="badge badge-danger" style={{ whiteSpace: 'nowrap' }}>Hết Hàng (0)</span>
                       ) : isLowStock ? (
-                        <span className="badge badge-warning">Cảnh Báo Thiếu</span>
+                        <span className="badge badge-warning" style={{ whiteSpace: 'nowrap' }}>Cảnh Báo Thiếu</span>
+                      ) : isOverstock ? (
+                        <span className="badge" style={{ background: 'rgba(99, 102, 241, 0.14)', color: '#6366f1', fontWeight: 700, whiteSpace: 'nowrap' }}>Dư Thừa</span>
                       ) : (
-                        <span className="badge badge-success">An Toàn</span>
+                        <span className="badge badge-success" style={{ whiteSpace: 'nowrap' }}>An Toàn</span>
                       )}
                     </td>
                     <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }} onClick={(e) => e.stopPropagation()}>
@@ -412,8 +464,21 @@ const Inventory = () => {
               </div>
               <button
                 type="button"
-                className="btn"
-                style={{ background: 'var(--bg-primary, #f1f5f9)', border: 'none', borderRadius: '50%', width: 32, height: 32, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', color: 'var(--text-secondary)' }}
+                aria-label="Đóng"
+                style={{
+                  background: 'var(--bg-primary, #f1f5f9)',
+                  border: '1px solid var(--border-color)',
+                  borderRadius: '50%',
+                  width: 34,
+                  height: 34,
+                  padding: 0,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  cursor: 'pointer',
+                  color: 'var(--text-primary)',
+                  flexShrink: 0,
+                }}
                 onClick={() => setShowModal(false)}
               >
                 <X size={18} />
@@ -453,7 +518,25 @@ const Inventory = () => {
                     <label className="text-subtitle" style={{ fontSize: '0.85rem', fontWeight: 600, display: 'block', marginBottom: '0.35rem', color: 'var(--text-primary)' }}>
                       Đơn Giá Niêm Yết (VNĐ) <span style={{ color: '#ef4444' }}>*</span>
                     </label>
-                    <input required type="number" min="0" className="form-input" placeholder="Ví dụ: 34990000" value={newProduct.price} onChange={e => setNewProduct({...newProduct, price: e.target.value})} />
+                    <input
+                      required
+                      type="number"
+                      min="0"
+                      className="form-input"
+                      placeholder="Ví dụ: 34990000"
+                      value={newProduct.price}
+                      onChange={e => {
+                        const nextPrice = e.target.value;
+                        setNewProduct(prev => ({
+                          ...prev,
+                          price: nextPrice,
+                          supplyPrice:
+                            prev.supplierId && !supplyPriceTouched
+                              ? (nextPrice ? String(Math.round(Number(nextPrice) * 0.75)) : '')
+                              : prev.supplyPrice,
+                        }));
+                      }}
+                    />
                   </div>
 
                   <div>
@@ -531,7 +614,22 @@ const Inventory = () => {
                       <select
                         className="form-input"
                         value={newProduct.supplierId}
-                        onChange={e => setNewProduct({ ...newProduct, supplierId: e.target.value })}
+                        onChange={e => {
+                          const nextSupId = e.target.value;
+                          if (!nextSupId) {
+                            setSupplyPriceTouched(false);
+                            setNewProduct(prev => ({ ...prev, supplierId: '', supplyPrice: '' }));
+                          } else {
+                            setNewProduct(prev => ({
+                              ...prev,
+                              supplierId: nextSupId,
+                              supplyPrice:
+                                !supplyPriceTouched || !prev.supplyPrice
+                                  ? (prev.price ? String(Math.round(Number(prev.price) * 0.75)) : '')
+                                  : prev.supplyPrice,
+                            }));
+                          }
+                        }}
                       >
                         <option value="">-- Gán sau trong trang Nhà Cung Cấp --</option>
                         {suppliers.map(s => (
@@ -552,7 +650,10 @@ const Inventory = () => {
                         disabled={!newProduct.supplierId}
                         placeholder={newProduct.price ? `~${Math.round(Number(newProduct.price) * 0.75).toLocaleString('vi-VN')} đ` : 'Tự tính 75%'}
                         value={newProduct.supplyPrice}
-                        onChange={e => setNewProduct({ ...newProduct, supplyPrice: e.target.value })}
+                        onChange={e => {
+                          setSupplyPriceTouched(true);
+                          setNewProduct({ ...newProduct, supplyPrice: e.target.value });
+                        }}
                       />
                     </div>
                   </div>
@@ -565,7 +666,15 @@ const Inventory = () => {
 
                 <div>
                   <label className="text-subtitle" style={{ fontSize: '0.85rem', fontWeight: 600, display: 'block', marginBottom: '0.35rem', color: 'var(--text-primary)' }}>Hình Ảnh Sản Phẩm</label>
-                  <input type="file" accept="image/*" className="form-input" onChange={handleFileChange} />
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+                    <input id="inv-product-image" type="file" accept="image/*" style={{ display: 'none' }} onChange={handleFileChange} />
+                    <label htmlFor="inv-product-image" className="btn btn-outline" style={{ padding: '0.45rem 0.9rem', fontSize: '0.84rem', cursor: 'pointer', margin: 0 }}>
+                      <ImageIcon size={15} /> Chọn ảnh sản phẩm
+                    </label>
+                    <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
+                      {newProduct.image ? newProduct.image.name : 'Chưa chọn ảnh nào'}
+                    </span>
+                  </div>
                 </div>
               </div>
 

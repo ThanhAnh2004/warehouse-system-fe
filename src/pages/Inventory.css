@@ -41,3 +41,25 @@
 
 /* .modal-backdrop / .modal-content: chuyển sang index.css (CSS toàn cục) vì Transactions.jsx
    và UserManagement.jsx cũng dùng chung 2 class này. */
+
+.inv-category-strip {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-color) transparent;
+}
+
+.inv-category-strip::-webkit-scrollbar {
+  height: 6px;
+}
+
+.inv-category-strip::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.inv-category-strip::-webkit-scrollbar-thumb {
+  background: var(--border-color);
+  border-radius: 999px;
+}
+
+[data-theme='dark'] .inv-category-strip::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.35);
+}

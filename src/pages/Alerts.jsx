@@ -70,16 +70,16 @@ const formatUnit = (u) => {
 };
 
 const formatRelativeTime = (isoStr) => {
-  if (!isoStr) return '';
+  if (!isoStr) return { text: '', isRelative: false };
   const date = new Date(isoStr);
-  if (Number.isNaN(date.getTime())) return '';
+  if (Number.isNaN(date.getTime())) return { text: '', isRelative: false };
   const diffSec = Math.floor((Date.now() - date.getTime()) / 1000);
-  if (diffSec < 60) return 'Vừa cập nhật';
-  if (diffSec < 3600) return `${Math.floor(diffSec / 60)} phút trước`;
-  if (diffSec < 86400) return `${Math.floor(diffSec / 3600)} giờ trước`;
+  if (diffSec < 60) return { text: 'Vừa cập nhật', isRelative: true };
+  if (diffSec < 3600) return { text: `${Math.floor(diffSec / 60)} phút trước`, isRelative: true };
+  if (diffSec < 86400) return { text: `${Math.floor(diffSec / 3600)} giờ trước`, isRelative: true };
   const days = Math.floor(diffSec / 86400);
-  if (days <= 7) return `${days} ngày trước`;
-  return date.toLocaleString('vi-VN');
+  if (days <= 7) return { text: `${days} ngày trước`, isRelative: true };
+  return { text: date.toLocaleString('vi-VN'), isRelative: false };
 };
 
 const normalizeAlertMessage = (alert, unitText) => {
@@ -102,7 +102,7 @@ const normalizeAlertMessage = (alert, unitText) => {
 
 const Alerts = () => {
   const { hasPermission } = useContext(AuthContext);
-  const { showConfirm } = useDialog();
+  const { showAlert, showConfirm } = useDialog();
   const navigate = useNavigate();
 
   const canProductsRead = hasPermission('products:read') || hasPermission('stock:read');
@@ -347,6 +347,13 @@ const Alerts = () => {
 
   const openReplenishModal = (alert = null) => {
     if (alert) {
+      if (!alert.product) {
+        showAlert(
+          `Sản phẩm "${alert.productName}" không còn hoạt động hoặc chưa có hồ sơ danh mục để tự động chọn nhà cung cấp. Bạn vẫn có thể chọn nhà cung cấp & sản phẩm thủ công trong form.`,
+          'warning',
+          'Lưu Ý Đặt Bổ Sung',
+        );
+      }
       setPoTargetProduct(alert.product || null);
       setPoTargetQty(alert.suggestedOrderQty || 10);
       setPoTargetNotes(
@@ -358,6 +365,12 @@ const Alerts = () => {
       setPoTargetNotes('');
     }
     setShowPOModal(true);
+  };
+
+  const navigateToAlertProduct = (alert) => {
+    const targetKey = alert?.sku || alert?.productId;
+    if (!targetKey) return;
+    navigate(`/products/${encodeURIComponent(targetKey)}`);
   };
 
   return (
@@ -853,7 +866,7 @@ const Alerts = () => {
                     <button
                       type="button"
                       className="al-product-link"
-                      onClick={() => alert.productId && navigate(`/inventory/${alert.productId}`)}
+                      onClick={() => navigateToAlertProduct(alert)}
                     >
                       {alert.productName}
                     </button>
@@ -927,15 +940,21 @@ const Alerts = () => {
                   </p>
 
                   <div className="al-meta-footer">
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                      <Clock size={12} />
-                      {formatRelativeTime(alert.updatedAt || alert.createdAt)}
-                      {(alert.updatedAt || alert.createdAt) && (
-                        <span style={{ opacity: 0.75 }}>
-                          ({new Date(alert.updatedAt || alert.createdAt).toLocaleString('vi-VN')})
+                    {(() => {
+                      const rawTs = alert.updatedAt || alert.createdAt;
+                      const rel = formatRelativeTime(rawTs);
+                      return (
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                          <Clock size={12} />
+                          {rel.text}
+                          {rel.isRelative && rawTs && (
+                            <span style={{ opacity: 0.75 }}>
+                              ({new Date(rawTs).toLocaleString('vi-VN')})
+                            </span>
+                          )}
                         </span>
-                      )}
-                    </span>
+                      );
+                    })()}
                   </div>
                 </div>
 
@@ -960,11 +979,11 @@ const Alerts = () => {
                     </button>
                   )}
 
-                  {alert.productId && (
+                  {(alert.sku || alert.productId) && (
                     <button
                       type="button"
                       className="btn btn-outline"
-                      onClick={() => navigate(`/inventory/${alert.productId}`)}
+                      onClick={() => navigateToAlertProduct(alert)}
                       title="Xem chi tiết sản phẩm & AI dự báo"
                       style={{
                         padding: '0.42rem 0.7rem',

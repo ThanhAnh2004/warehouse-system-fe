@@ -33,13 +33,22 @@ export const getLandingPath = (userData) => {
   return '/profile';
 };
 
+const decodeJwtPayload = (token) => {
+  const base64Url = token.split('.')[1] || '';
+  const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
+  const padded = base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), '=');
+  const binary = atob(padded);
+  const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
+  return JSON.parse(new TextDecoder('utf-8').decode(bytes));
+};
+
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
 
   const performLoginState = (token, refreshToken) => {
-    // Decode JWT token to get user info
-    const payload = JSON.parse(atob(token.split('.')[1]));
+    // Decode UTF-8 JWT payload safely so Vietnamese roles/names never mojibake
+    const payload = decodeJwtPayload(token);
     const userData = { 
       email: payload.email, 
       id: payload.sub, 
