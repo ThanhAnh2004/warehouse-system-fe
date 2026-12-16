@@ -453,14 +453,20 @@ const ProductDetails = () => {
                   <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem' }}>
                     <span style={{ color: 'var(--text-secondary)' }}>Số lượng tồn kho:</span>
                     {(() => {
-                      const isLow = stock < (product.minStockLevel || 20);
-                      const color = isLow ? 'var(--danger)' : 'var(--text-primary)';
+                      const hasBeenStocked = product.hasBeenStocked ?? stock > 0;
+                      const isNotStocked = stock <= 0 && !hasBeenStocked;
+                      const isLow = hasBeenStocked && stock < (product.minStockLevel || 20);
+                      const color = isNotStocked ? 'var(--text-secondary)' : isLow ? 'var(--danger)' : 'var(--text-primary)';
                       return (
                         <span style={{ fontWeight: 700, color }}>
                           {stock} {unitLabel}
-                          {isLow && (
+                          {isNotStocked ? (
+                            <span style={{ marginLeft: '0.5rem', fontSize: '0.75rem', padding: '0.2rem 0.5rem', borderRadius: '4px', backgroundColor: 'rgba(100, 116, 139, 0.14)', color: '#475569', fontWeight: 600 }}>
+                              Chưa nhập kho
+                            </span>
+                          ) : isLow && (
                             <span style={{ marginLeft: '0.5rem', fontSize: '0.75rem', padding: '0.2rem 0.5rem', borderRadius: '4px', backgroundColor: 'rgba(239, 68, 68, 0.15)', color: 'var(--danger)', fontWeight: 600 }}>
-                              Thiếu hàng
+                              {stock <= 0 ? 'Hết hàng' : 'Thiếu hàng'}
                             </span>
                           )}
                         </span>

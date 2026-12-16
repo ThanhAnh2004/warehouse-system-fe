@@ -179,7 +179,12 @@ const Orders = () => {
 
   const handleQuantityChange = (index, qty) => {
     const newItems = [...orderForm.items];
-    newItems[index].quantity = Math.max(1, Number(qty));
+    if (qty === '') {
+      newItems[index].quantity = '';
+    } else {
+      const digits = String(qty).replace(/[^\d]/g, '');
+      newItems[index].quantity = digits === '' ? '' : String(parseInt(digits, 10));
+    }
     setOrderForm({ ...orderForm, items: newItems });
   };
 
@@ -304,6 +309,7 @@ const Orders = () => {
     }
     try {
       await apiClient.post(`/orders/${orderId}/dispatch`);
+      window.dispatchEvent(new Event('wms:refresh-notifications'));
       showAlert(`Đơn hàng${orderNum} đã xuất kho thành công qua Cửa 02!`, 'success', 'Xuất Kho Thành Công');
       fetchOrders();
       if (showDetailModal) setShowDetailModal(false);
@@ -825,7 +831,7 @@ const Orders = () => {
                               return (
                                 <option key={p.id} value={p.id} disabled={stockNum <= 0}>
                                   {p.name} ({p.sku}) — Tồn: {stockNum} {formatUnitVi(p.unit)}
-                                  {stockNum <= 0 ? ' [Hết hàng]' : ''}
+                                  {stockNum <= 0 ? (p.hasBeenStocked === false ? ' [Chưa nhập kho]' : ' [Hết hàng]') : ''}
                                 </option>
                               );
                             })}
@@ -836,9 +842,17 @@ const Orders = () => {
                             min="1"
                             max={availQty > 0 ? availQty : undefined}
                             required
+                            placeholder="1"
                             className="input"
-                            value={item.quantity}
+                            value={item.quantity ?? ''}
                             onChange={(e) => handleQuantityChange(idx, e.target.value)}
+                            onBlur={() => {
+                              if (item.quantity === '' || Number(item.quantity) < 1) {
+                                const newItems = [...orderForm.items];
+                                newItems[idx].quantity = 1;
+                                setOrderForm({ ...orderForm, items: newItems });
+                              }
+                            }}
                             style={{
                               textAlign: 'center',
                               fontWeight: 700,
@@ -854,6 +868,13 @@ const Orders = () => {
                             value={item.unitPrice ?? ''}
                             placeholder="0"
                             onChange={(e) => handlePriceChange(idx, e.target.value)}
+                            onBlur={() => {
+                              if (item.unitPrice === '') {
+                                const newItems = [...orderForm.items];
+                                newItems[idx].unitPrice = 0;
+                                setOrderForm({ ...orderForm, items: newItems });
+                              }
+                            }}
                             style={{ textAlign: 'right' }}
                           />
 

@@ -3,13 +3,12 @@ import { createPortal } from 'react-dom';
 import apiClient from '../api/client';
 import { AuthContext } from '../context/AuthContext';
 import { useDialog } from '../context/DialogContext';
-import { ClipboardList, AlertTriangle, Send, PackageMinus, PackagePlus, Edit2, Trash2, X, Save, Calendar } from 'lucide-react';
+import { ClipboardList, AlertTriangle, Send, PackageMinus, PackagePlus, Edit2, Trash2, X, Save, Calendar, User } from 'lucide-react';
 
 const ADJUSTMENT_TYPES = [
   { key: 'DAMAGED', label: 'Hàng hư hỏng / Đổ vỡ', direction: 'OUTBOUND' },
   { key: 'LOST', label: 'Thất thoát / Thất lạc', direction: 'OUTBOUND' },
   { key: 'EXPIRED', label: 'Hết hạn sử dụng', direction: 'OUTBOUND' },
-  { key: 'FOUND', label: 'Phát hiện dôi dư', direction: 'INBOUND' },
   { key: 'COUNT_ADD', label: 'Điều chỉnh kiểm kê (+)', direction: 'INBOUND' },
   { key: 'COUNT_REMOVE', label: 'Điều chỉnh kiểm kê (-)', direction: 'OUTBOUND' },
 ];
@@ -33,7 +32,6 @@ const StockAdjustment = () => {
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [message, setMessage] = useState({ type: '', text: '' });
-  const [productSearch, setProductSearch] = useState('');
   const [datePreset, setDatePreset] = useState('ALL');
 
   const [form, setForm] = useState({ productId: '', typeKey: 'DAMAGED', quantity: 1, reason: '' });
@@ -133,11 +131,6 @@ const StockAdjustment = () => {
     fetchRecent('ALL');
   }, []);
 
-  const filteredProducts = products.filter((p) =>
-    p.name?.toLowerCase().includes(productSearch.toLowerCase()) ||
-    p.sku?.toLowerCase().includes(productSearch.toLowerCase())
-  );
-
   const handleSubmit = async (e) => {
     e.preventDefault();
     setMessage({ type: '', text: '' });
@@ -162,6 +155,7 @@ const StockAdjustment = () => {
     try {
       setSubmitting(true);
       await apiClient.post('/transactions/adjustments', payload);
+      window.dispatchEvent(new Event('wms:refresh-notifications'));
       setMessage({ type: 'success', text: `Đã ghi nhận điều chỉnh kiểm kê: ${adjType.label} (${isIncrease ? '+' : '-'}${qty}).` });
       setForm((f) => ({ ...f, quantity: 1, reason: '' }));
       fetchRecent(datePreset);
@@ -244,7 +238,7 @@ const StockAdjustment = () => {
         <h1 className="text-title" style={{ marginBottom: 0 }}>Kiểm Kê Kho & Báo Cáo Sự Cố</h1>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: canCreate ? 'minmax(320px, 420px) 1fr' : '1fr', gap: '2rem', alignItems: 'start' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: canCreate ? 'minmax(275px, 320px) minmax(0, 1fr)' : '1fr', gap: '1.25rem', alignItems: 'start' }}>
         {/* Form */}
         {canCreate && (
         <div className="glass-card">
@@ -265,26 +259,11 @@ const StockAdjustment = () => {
           <form noValidate onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
             <div>
               <label className="text-subtitle" style={{ fontSize: '0.85rem', display: 'block', marginBottom: '0.35rem' }}>Sản Phẩm</label>
-              <input
-                type="text"
-                className="form-input"
-                placeholder="🔍 Lọc theo tên hoặc SKU..."
-                value={productSearch}
-                onChange={(e) => {
-                  setProductSearch(e.target.value);
-                  const matched = products.filter((p) =>
-                    p.name?.toLowerCase().includes(e.target.value.toLowerCase()) ||
-                    p.sku?.toLowerCase().includes(e.target.value.toLowerCase())
-                  );
-                  if (matched.length > 0) setForm((f) => ({ ...f, productId: matched[0].id }));
-                }}
-                style={{ marginBottom: '0.5rem' }}
-              />
               <select required className="form-input" value={form.productId} onChange={(e) => setForm({ ...form, productId: e.target.value })}>
-                {filteredProducts.map((p) => (
+                {products.map((p) => (
                   <option key={p.id} value={p.id}>{p.name} ({p.sku})</option>
                 ))}
-                {filteredProducts.length === 0 && <option value="" disabled>Không tìm thấy sản phẩm</option>}
+                {products.length === 0 && <option value="" disabled>Không có sản phẩm nào</option>}
               </select>
             </div>
 
@@ -391,24 +370,25 @@ const StockAdjustment = () => {
           </div>
 
           <div className="table-container" style={{ overflowX: 'auto' }}>
-            <table className="data-table" style={{ width: '100%' }}>
+            <table className="data-table" style={{ width: '100%', minWidth: '780px', tableLayout: 'fixed' }}>
               <thead>
                 <tr>
-                  <th style={{ width: '45px', textAlign: 'center' }}>STT</th>
-                  <th>Loại Điều Chỉnh</th>
-                  <th>Sản Phẩm</th>
-                  <th style={{ textAlign: 'right' }}>Số Lượng</th>
-                  <th>Lý Do / Ghi Chú</th>
-                  <th>Thời Gian</th>
-                  {(canUpdate || canDelete) && <th style={{ textAlign: 'center', width: '90px' }}>Thao Tác</th>}
+                  <th style={{ width: '38px', textAlign: 'center', padding: '0.65rem 0.2rem' }}>STT</th>
+                  <th style={{ width: '94px', textAlign: 'center', padding: '0.65rem 0.25rem' }}>Loại</th>
+                  <th style={{ width: '155px', padding: '0.65rem 0.45rem' }}>Sản Phẩm</th>
+                  <th style={{ width: '54px', textAlign: 'center', padding: '0.65rem 0.2rem' }}>SL</th>
+                  <th style={{ padding: '0.65rem 0.6rem' }}>Lý Do / Ghi Chú</th>
+                  <th style={{ width: '108px', textAlign: 'center', padding: '0.65rem 0.3rem' }}>Người Thực Hiện</th>
+                  <th style={{ width: '82px', textAlign: 'center', padding: '0.65rem 0.25rem' }}>Thời Gian</th>
+                  {(canUpdate || canDelete) && <th style={{ width: '68px', textAlign: 'center', padding: '0.65rem 0.2rem' }}>Thao Tác</th>}
                 </tr>
               </thead>
               <tbody>
                 {loading ? (
-                  <tr><td colSpan={canUpdate || canDelete ? 7 : 6} style={{ textAlign: 'center', padding: '2rem' }}>Đang tải...</td></tr>
+                  <tr><td colSpan={canUpdate || canDelete ? 8 : 7} style={{ textAlign: 'center', padding: '2rem' }}>Đang tải...</td></tr>
                 ) : recent.length === 0 ? (
                   <tr>
-                    <td colSpan={canUpdate || canDelete ? 7 : 6} style={{ textAlign: 'center', padding: '2.5rem 1rem', color: 'var(--text-secondary)' }}>
+                    <td colSpan={canUpdate || canDelete ? 8 : 7} style={{ textAlign: 'center', padding: '2.5rem 1rem', color: 'var(--text-secondary)' }}>
                       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.5rem' }}>
                         <ClipboardList size={30} style={{ opacity: 0.35 }} />
                         <span>
@@ -426,44 +406,79 @@ const StockAdjustment = () => {
                 ) : recent.map((t, idx) => {
                   const isPositive = t.quantity > 0;
                   const reason = t.note || 'Điều chỉnh kiểm kê';
+                  const createdDate = new Date(t.createdAt);
+                  const timeStr = createdDate.toLocaleTimeString('vi-VN', { hour12: false });
+                  const dateStr = createdDate.toLocaleDateString('vi-VN');
                   return (
                     <tr key={t.id}>
-                      <td style={{ textAlign: 'center', fontWeight: 600, color: 'var(--text-secondary)' }}>{idx + 1}</td>
-                      <td>
-                        <span className={`badge ${isPositive ? 'badge-success' : 'badge-danger'}`}>
+                      <td style={{ textAlign: 'center', fontWeight: 600, fontSize: '0.82rem', color: 'var(--text-secondary)', padding: '0.75rem 0.2rem' }}>{idx + 1}</td>
+                      <td style={{ textAlign: 'center', padding: '0.75rem 0.25rem' }}>
+                        <span
+                          className={`badge ${isPositive ? 'badge-success' : 'badge-danger'}`}
+                          style={{ whiteSpace: 'nowrap', fontSize: '0.72rem', padding: '0.24rem 0.48rem' }}
+                        >
                           {isPositive ? 'Tăng tồn (+)' : 'Giảm tồn (-)'}
                         </span>
                       </td>
-                      <td style={{ fontWeight: 600 }}>
+                      <td style={{ fontWeight: 600, fontSize: '0.83rem', padding: '0.75rem 0.45rem', lineHeight: 1.35, wordBreak: 'break-word' }}>
                         {t.productName || productMap[t.productId]?.name || t.productId}
-                        <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', fontWeight: 400 }}>{t.productSku || productMap[t.productId]?.sku || ''}</div>
+                        <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', fontWeight: 400, marginTop: '2px' }}>{t.productSku || productMap[t.productId]?.sku || ''}</div>
                       </td>
-                      <td style={{ textAlign: 'right', fontWeight: 700, color: isPositive ? 'var(--success)' : 'var(--danger)' }}>
+                      <td style={{ textAlign: 'center', fontWeight: 700, fontSize: '0.86rem', padding: '0.75rem 0.2rem', color: isPositive ? 'var(--success)' : 'var(--danger)' }}>
                         {isPositive ? '+' : ''}{t.quantity}
                       </td>
-                      <td style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>{reason}</td>
-                      <td style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>{new Date(t.createdAt).toLocaleString('vi-VN')}</td>
+                      <td style={{ color: 'var(--text-secondary)', fontSize: '0.83rem', lineHeight: 1.48, padding: '0.75rem 0.6rem', wordBreak: 'break-word' }}>
+                        {reason}
+                      </td>
+                      <td style={{ textAlign: 'center', padding: '0.75rem 0.3rem' }}>
+                        <span
+                          title={t.createdBy || 'Hệ thống'}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '4px',
+                            padding: '2px 7px',
+                            borderRadius: '8px',
+                            background: 'rgba(99, 102, 241, 0.08)',
+                            border: '1px solid rgba(99, 102, 241, 0.18)',
+                            color: 'var(--text-primary)',
+                            fontSize: '0.72rem',
+                            fontWeight: 600,
+                            lineHeight: 1.3,
+                            maxWidth: '100%',
+                            textAlign: 'left',
+                            wordBreak: 'break-word',
+                          }}
+                        >
+                          <User size={11} color="var(--accent-primary)" style={{ flexShrink: 0 }} />
+                          <span>{t.createdBy || 'Hệ thống'}</span>
+                        </span>
+                      </td>
+                      <td style={{ textAlign: 'center', color: 'var(--text-secondary)', fontSize: '0.76rem', lineHeight: 1.35, padding: '0.75rem 0.25rem', whiteSpace: 'nowrap' }}>
+                        <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{timeStr}</div>
+                        <div>{dateStr}</div>
+                      </td>
                       {(canUpdate || canDelete) && (
-                        <td style={{ textAlign: 'center' }}>
-                          <div style={{ display: 'flex', gap: '4px', justifyContent: 'center' }}>
+                        <td style={{ textAlign: 'center', padding: '0.75rem 0.2rem' }}>
+                          <div style={{ display: 'flex', gap: '3px', justifyContent: 'center' }}>
                             {canUpdate && (
                               <button
                                 className="btn btn-outline"
-                                style={{ padding: '5px 7px', fontSize: '0.75rem', background: 'transparent' }}
+                                style={{ padding: '4px 6px', fontSize: '0.72rem', background: 'transparent' }}
                                 onClick={() => handleOpenEdit(t)}
                                 title="Sửa báo cáo"
                               >
-                                <Edit2 size={14} color="var(--accent-primary)" />
+                                <Edit2 size={13} color="var(--accent-primary)" />
                               </button>
                             )}
                             {canDelete && (
                               <button
                                 className="btn btn-outline"
-                                style={{ padding: '5px 7px', fontSize: '0.75rem', borderColor: 'var(--danger)', color: 'var(--danger)', background: 'transparent' }}
+                                style={{ padding: '4px 6px', fontSize: '0.72rem', borderColor: 'var(--danger)', color: 'var(--danger)', background: 'transparent' }}
                                 onClick={() => setDeletingTx(t)}
                                 title="Xóa báo cáo"
                               >
-                                <Trash2 size={14} />
+                                <Trash2 size={13} />
                               </button>
                             )}
                           </div>
@@ -521,6 +536,9 @@ const StockAdjustment = () => {
                   {productMap[editingTx.productId]?.name || editingTx.productId}
                 </div>
                 <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>SKU: {productMap[editingTx.productId]?.sku || 'N/A'}</div>
+                <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginTop: '0.35rem', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                  <User size={13} color="var(--accent-primary)" /> Người thực hiện: <strong style={{ color: 'var(--text-primary)' }}>{editingTx.createdBy || 'Hệ thống'}</strong>
+                </div>
               </div>
 
               <div>

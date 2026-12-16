@@ -30,12 +30,12 @@
 | Đường dẫn | Màn hình | Quyền yêu cầu | Chức năng nổi bật |
 | :--- | :--- | :--- | :--- |
 | `/` | **Trang chủ (Dashboard)** | `dashboard:read` | 4 nhóm KPI điều hành, sức chứa 3 phân khu, biểu đồ xu hướng 14/30/90 ngày, dự báo AI 7/14/30 ngày, ưu tiên đặt hàng gấp & nhật ký giao dịch trực tiếp |
-| `/inventory` | **Quản lý Tồn kho** | `products:read` \| `stock:read` | Tìm kiếm, lọc 7 ngành hàng & lọc theo **Trạng thái tồn kho** (`Hết hàng`, `Dưới Min`, `An toàn`, `Dư thừa`), khai báo mã hàng mới tự tính giá nhập sỉ `75%` |
+| `/inventory` | **Quản lý Tồn kho** | `products:read` \| `stock:read` | Tìm kiếm, lọc 7 ngành hàng & lọc theo **Trạng thái tồn kho** (`Chưa nhập kho`, `Hết hàng`, `Dưới Min`, `An toàn`, `Dư thừa`), khai báo mã hàng mới & gán nhà cung cấp |
 | `/products/:sku` | **Chi tiết Sản phẩm & AI EOQ** | `products:read` \| `stock:read` | Biểu đồ dự báo AI XGBoost, thẻ **EOQ / ROP / Safety Stock** tùy chỉnh tham số + công thức, nút đặt bổ sung PO tự điền NCC, **Vị trí lưu trữ trên kệ** & **Lịch sử giao dịch của SKU** |
 | `/transactions` | **Lịch sử Giao dịch** | `transactions:read` | Nhóm theo 4 loại (`Nhập`, `Xuất`, `Điều chuyển`, `Kiểm kê`), mã phiếu ngắn (`NK/XK/DC/KK-YYMMDD-XXXXXX`), xem **Tiến Trình**, xuất **CSV** & **In Phiếu Giao Dịch** chuẩn PDF |
-| `/adjustments` | **Kiểm kê & Điều chỉnh** | `adjustments:read` | Lập báo cáo hư hỏng/đổ vỡ, thất thoát, dôi dư hoặc điều chỉnh kiểm kê (+/-) kèm lọc theo khoảng thời gian & CRUD cho cấp quản lý |
+| `/adjustments` | **Kiểm kê & Điều chỉnh** | `adjustments:read` | Lập báo cáo hư hỏng/đổ vỡ, thất thoát, hết hạn hoặc điều chỉnh kiểm kê (+/-) kèm lọc theo khoảng thời gian & CRUD cho cấp quản lý |
 | `/orders` | **Quản lý Đơn hàng (Cửa 02)** | `orders:read` | Tạo đơn bán hàng kiểm tra tồn khả dụng & định dạng SĐT ngay tại form, xuất kho trực tiếp qua **Cửa 02**, hủy đơn hoàn tồn (giới hạn quyền `orders:create`), lịch sử tiến trình tiếng Việt |
-| `/procurement` | **Nhà cung cấp & Thu mua (Cửa 01)** | `procurement:read` | Quản lý NCC & bảng giá sỉ riêng từng NCC, tạo đơn PO chỉ chọn sản phẩm của NCC đó, kích hoạt **Đặt Hàng Tự Động (AI)**, duyệt & tiếp nhận hàng Cửa 01 (`APPROVED` & `ORDERED`) |
+| `/procurement` | **Nhà cung cấp & Thu mua (Cửa 01)** | `procurement:read` | Quản lý NCC & bảng giá sỉ riêng từng NCC, tạo đơn PO chỉ chọn sản phẩm của NCC đó, duyệt & tiếp nhận hàng Cửa 01 (`APPROVED` & `ORDERED`) |
 | `/warehouse-map` | **Sơ đồ Kệ kho 2D** | `locations:read` \| `locations:allocate` | Mặt bằng trực quan 3 phân khu • 6 kệ • 21 tầng Multi-SKU, chuyển đổi chế độ **Sơ đồ 2D / Bảng**, **Gợi ý vị trí cất hàng (Smart Putaway)**, **Hàng chờ phân kệ**, thêm SP lên kệ & chuyển tầng |
 | `/locations` | **Danh mục Kệ kho** | `locations:read` | Quản lý cấu hình phân khu, sức chứa tối đa, tải trọng (kg), trạng thái lấp đầy và tự sinh mã tầng kế tiếp theo chuẩn (`A07`, `B09`, `D04`...) |
 | `/reports` | **Báo cáo & Thống kê BI** | `reports:read` | Bộ lọc kỳ phân tích linh hoạt (Toàn kỳ / 6T / 3T / Theo tháng), 6 KPI hiệu suất (Vòng quay, DOH, Net Flow), biểu đồ Combo + **Pareto ABC 80/20**, hàng tồn đọng, xuất **Excel 6 Sheet** & **In / Lưu PDF** |

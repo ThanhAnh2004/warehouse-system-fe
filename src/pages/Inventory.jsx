@@ -21,6 +21,7 @@ const CATEGORY_CONFIG = [
 
 const STOCK_STATUS_FILTERS = [
   { key: 'ALL', label: 'Tất cả trạng thái tồn kho' },
+  { key: 'NOT_STOCKED', label: 'Chưa nhập kho' },
   { key: 'OUT_OF_STOCK', label: 'Hết hàng (0)' },
   { key: 'LOW_STOCK', label: 'Dưới ngưỡng Min' },
   { key: 'HEALTHY', label: 'An toàn' },
@@ -56,7 +57,6 @@ const Inventory = () => {
   const [sortOrder, setSortOrder] = useState('DESC');
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [supplyPriceTouched, setSupplyPriceTouched] = useState(false);
 
   // Modal state
   const [showModal, setShowModal] = useState(false);
@@ -76,8 +76,7 @@ const Inventory = () => {
     minStockLevel: 20,
     unit: 'Bộ',
     image: null,
-    supplierId: '',
-    supplyPrice: ''
+    supplierId: ''
   });
 
   const [minRationale, setMinRationale] = useState('');
@@ -106,7 +105,6 @@ const Inventory = () => {
       }
     } else {
       document.body.style.overflow = 'auto';
-      setSupplyPriceTouched(false);
     }
     return () => {
       document.body.style.overflow = 'auto';
@@ -184,9 +182,7 @@ const Inventory = () => {
             productId: created.id,
             productSku: created.sku || newProduct.sku,
             productName: created.name || newProduct.name,
-            supplyPrice: newProduct.supplyPrice
-              ? Number(newProduct.supplyPrice)
-              : Math.round(Number(newProduct.price || 0) * 0.75)
+            supplyPrice: Math.round(Number(newProduct.price || 0) * 0.75)
           });
         } catch (supErr) {
           showAlert(
@@ -198,7 +194,7 @@ const Inventory = () => {
         }
       }
       setShowModal(false);
-      setNewProduct({ name: '', sku: '', price: '', quantity: 0, category: 'Điện thoại & Tablet', unit: 'Bộ', description: '', minStockLevel: 20, image: null, supplierId: '', supplyPrice: '' });
+      setNewProduct({ name: '', sku: '', price: '', quantity: 0, category: 'Điện thoại & Tablet', unit: 'Bộ', description: '', minStockLevel: 20, image: null, supplierId: '' });
       fetchProducts();
     } catch (err) {
       showAlert('Lỗi tạo sản phẩm: ' + (err.response?.data?.message || err.message));
@@ -325,9 +321,12 @@ const Inventory = () => {
               ) : products.map((item) => {
                 const minLevel = item.minStockLevel ?? 10;
                 const overThreshold = item.maxStockLevel != null ? Number(item.maxStockLevel) : Math.max(minLevel * 4, 50);
-                const isOutOfStock = Number(item.quantity || 0) <= 0;
-                const isLowStock = !isOutOfStock && Number(item.quantity || 0) < minLevel;
-                const isOverstock = Number(item.quantity || 0) > overThreshold;
+                const qty = Number(item.quantity || 0);
+                const hasBeenStocked = item.hasBeenStocked ?? qty > 0;
+                const isNotStocked = qty <= 0 && !hasBeenStocked;
+                const isOutOfStock = qty <= 0 && hasBeenStocked;
+                const isLowStock = qty > 0 && qty < minLevel;
+                const isOverstock = qty > overThreshold;
 
                 return (
                   <tr key={item.id} style={{ cursor: 'pointer' }} onClick={() => navigate(`/products/${item.sku}`)}>
@@ -351,12 +350,14 @@ const Inventory = () => {
                     <td style={{ fontWeight: 600 }}>{item.name}</td>
                     <td><span className="badge badge-primary">{item.category}</span></td>
                     <td style={{ fontWeight: 600 }}>{item.price ? Number(item.price).toLocaleString('vi-VN') + ' VNĐ' : 'Chưa có giá'}</td>
-                    <td style={{ fontWeight: 700, color: isOutOfStock ? 'var(--danger)' : isLowStock ? 'var(--warning)' : isOverstock ? '#6366f1' : 'var(--text-primary)' }}>
+                    <td style={{ fontWeight: 700, color: isNotStocked ? 'var(--text-secondary)' : isOutOfStock ? 'var(--danger)' : isLowStock ? 'var(--warning)' : isOverstock ? '#6366f1' : 'var(--text-primary)' }}>
                       {item.quantity}
                     </td>
                     <td>{formatUnitVi(item.unit)}</td>
                     <td>
-                      {isOutOfStock ? (
+                      {isNotStocked ? (
+                        <span className="badge" style={{ background: 'rgba(100, 116, 139, 0.14)', color: '#475569', border: '1px solid rgba(100, 116, 139, 0.28)', fontWeight: 600, whiteSpace: 'nowrap' }}>Chưa nhập kho</span>
+                      ) : isOutOfStock ? (
                         <span className="badge badge-danger" style={{ whiteSpace: 'nowrap' }}>Hết Hàng (0)</span>
                       ) : isLowStock ? (
                         <span className="badge badge-warning" style={{ whiteSpace: 'nowrap' }}>Cảnh Báo Thiếu</span>
@@ -525,17 +526,7 @@ const Inventory = () => {
                       className="form-input"
                       placeholder="Ví dụ: 34990000"
                       value={newProduct.price}
-                      onChange={e => {
-                        const nextPrice = e.target.value;
-                        setNewProduct(prev => ({
-                          ...prev,
-                          price: nextPrice,
-                          supplyPrice:
-                            prev.supplierId && !supplyPriceTouched
-                              ? (nextPrice ? String(Math.round(Number(nextPrice) * 0.75)) : '')
-                              : prev.supplyPrice,
-                        }));
-                      }}
+                      onChange={e => setNewProduct(prev => ({ ...prev, price: e.target.value }))}
                     />
                   </div>
 
@@ -606,56 +597,22 @@ const Inventory = () => {
                 </div>
 
                 {canAssignSupplier && (
-                  <div style={{ display: 'grid', gridTemplateColumns: '1.6fr 1fr', gap: '1rem', padding: '0.85rem', borderRadius: '10px', background: 'rgba(99, 102, 241, 0.05)', border: '1px solid rgba(99, 102, 241, 0.2)' }}>
-                    <div>
-                      <label className="text-subtitle" style={{ fontSize: '0.82rem', fontWeight: 600, display: 'block', marginBottom: '0.35rem', color: 'var(--text-primary)' }}>
-                        Nhà Cung Cấp Phân Phối Chính (Tùy Chọn)
-                      </label>
-                      <select
-                        className="form-input"
-                        value={newProduct.supplierId}
-                        onChange={e => {
-                          const nextSupId = e.target.value;
-                          if (!nextSupId) {
-                            setSupplyPriceTouched(false);
-                            setNewProduct(prev => ({ ...prev, supplierId: '', supplyPrice: '' }));
-                          } else {
-                            setNewProduct(prev => ({
-                              ...prev,
-                              supplierId: nextSupId,
-                              supplyPrice:
-                                !supplyPriceTouched || !prev.supplyPrice
-                                  ? (prev.price ? String(Math.round(Number(prev.price) * 0.75)) : '')
-                                  : prev.supplyPrice,
-                            }));
-                          }
-                        }}
-                      >
-                        <option value="">-- Gán sau trong trang Nhà Cung Cấp --</option>
-                        {suppliers.map(s => (
-                          <option key={s.id} value={s.id}>
-                            {s.name} ({s.code})
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <div>
-                      <label className="text-subtitle" style={{ fontSize: '0.82rem', fontWeight: 600, display: 'block', marginBottom: '0.35rem', color: 'var(--text-primary)' }}>
-                        Giá Nhập Sỉ Từ NCC (VNĐ)
-                      </label>
-                      <input
-                        type="number"
-                        min="0"
-                        className="form-input"
-                        disabled={!newProduct.supplierId}
-                        placeholder={newProduct.price ? `~${Math.round(Number(newProduct.price) * 0.75).toLocaleString('vi-VN')} đ` : 'Tự tính 75%'}
-                        value={newProduct.supplyPrice}
-                        onChange={e => {
-                          setSupplyPriceTouched(true);
-                          setNewProduct({ ...newProduct, supplyPrice: e.target.value });
-                        }}
-                      />
-                    </div>
+                  <div style={{ padding: '0.85rem', borderRadius: '10px', background: 'rgba(99, 102, 241, 0.05)', border: '1px solid rgba(99, 102, 241, 0.2)' }}>
+                    <label className="text-subtitle" style={{ fontSize: '0.82rem', fontWeight: 600, display: 'block', marginBottom: '0.35rem', color: 'var(--text-primary)' }}>
+                      Nhà Cung Cấp Phân Phối Chính (Tùy Chọn)
+                    </label>
+                    <select
+                      className="form-input"
+                      value={newProduct.supplierId}
+                      onChange={e => setNewProduct(prev => ({ ...prev, supplierId: e.target.value }))}
+                    >
+                      <option value="">-- Gán sau trong trang Nhà Cung Cấp --</option>
+                      {suppliers.map(s => (
+                        <option key={s.id} value={s.id}>
+                          {s.name} ({s.code})
+                        </option>
+                      ))}
+                    </select>
                   </div>
                 )}
 
