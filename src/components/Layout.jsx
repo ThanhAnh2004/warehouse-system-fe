@@ -62,11 +62,28 @@ const Layout = () => {
     if (hasPermission('alerts:read')) {
       fetchNotifications();
       const interval = setInterval(fetchNotifications, 10000); // Poll every 10s
-      return () => clearInterval(interval);
+      let retryTimer = null;
+      const handleRefresh = () => {
+        fetchNotifications();
+        if (retryTimer) clearTimeout(retryTimer);
+        retryTimer = setTimeout(fetchNotifications, 900);
+      };
+      window.addEventListener('wms:refresh-notifications', handleRefresh);
+      return () => {
+        clearInterval(interval);
+        if (retryTimer) clearTimeout(retryTimer);
+        window.removeEventListener('wms:refresh-notifications', handleRefresh);
+      };
     } else {
       setNotifications([]);
     }
   }, [user]);
+
+  useEffect(() => {
+    if (hasPermission('alerts:read')) {
+      fetchNotifications();
+    }
+  }, [location.pathname]);
 
   const fetchNotifications = async () => {
     try {

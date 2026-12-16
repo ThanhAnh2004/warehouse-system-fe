@@ -204,10 +204,19 @@ const WarehouseMap = () => {
     }
   };
 
+  const sanitizeIntInput = (raw) => {
+    if (raw === '') return '';
+    const digits = String(raw).replace(/[^\d]/g, '');
+    if (digits === '') return '';
+    return String(parseInt(digits, 10));
+  };
+
   const handleSuggestPutaway = async () => {
     if (!putawayProductId) return showAlert('Vui lòng chọn sản phẩm!');
+    const qty = Math.max(1, Number(putawayQty) || 1);
+    setPutawayQty(String(qty));
     try {
-      const res = await apiClient.get(`/inventory/locations/suggest-putaway?productId=${putawayProductId}&quantity=${putawayQty}`);
+      const res = await apiClient.get(`/inventory/locations/suggest-putaway?productId=${putawayProductId}&quantity=${qty}`);
       setPutawayResult(res.data);
     } catch (err) {
       showAlert('Lỗi gợi ý vị trí: ' + (err.response?.data?.message || err.message));
@@ -216,13 +225,15 @@ const WarehouseMap = () => {
 
   const handleRelocate = async () => {
     if (!relocateItem || !targetLocation) return showAlert('Vui lòng chọn kệ đích!');
+    const qty = Number(relocateQty);
+    if (!qty || qty <= 0) return showAlert('Số lượng chuyển phải lớn hơn 0!');
     try {
       setRelocateLoading(true);
       await apiClient.post('/inventory/locations/relocate', {
         productId: relocateItem.productId,
         fromLocation: selectedRack.code,
         toLocation: targetLocation,
-        quantity: Number(relocateQty),
+        quantity: qty,
       });
       showAlert('Chuyển vị trí sản phẩm thành công!');
       setRelocateItem(null);
@@ -844,10 +855,16 @@ const WarehouseMap = () => {
             <input
               type="number"
               min="1"
+              placeholder="1"
               className="form-input"
               style={{ width: '110px', fontSize: '0.85rem', fontWeight: 700, textAlign: 'center', padding: '0.4rem 0.5rem', flexShrink: 0 }}
               value={putawayQty}
-              onChange={e => setPutawayQty(Number(e.target.value))}
+              onChange={(e) => setPutawayQty(sanitizeIntInput(e.target.value))}
+              onBlur={() => {
+                if (putawayQty === '' || Number(putawayQty) < 1) {
+                  setPutawayQty('1');
+                }
+              }}
             />
             <button className="btn btn-primary" style={{ padding: '0.4rem 0.85rem', fontSize: '0.82rem', flexShrink: 0 }} onClick={handleSuggestPutaway}>
               Tìm Vị Trí
@@ -1321,9 +1338,13 @@ const WarehouseMap = () => {
                               type="number"
                               min={1}
                               max={maxAllowed}
+                              placeholder="1"
                               className="form-input"
                               value={addQty}
-                              onChange={(e) => setAddQty(e.target.value === '' ? '' : Number(e.target.value))}
+                              onChange={(e) => setAddQty(sanitizeIntInput(e.target.value))}
+                              onBlur={() => {
+                                if (addQty === '' || Number(addQty) < 1) setAddQty('1');
+                              }}
                               required
                             />
                           </div>
@@ -1398,7 +1419,18 @@ const WarehouseMap = () => {
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', marginBottom: '0.75rem' }}>
                   <div>
                     <label style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>Số lượng chuyển:</label>
-                    <input type="number" min="1" max={relocateItem.quantity} className="form-input" value={relocateQty} onChange={e => setRelocateQty(Number(e.target.value))} />
+                    <input
+                      type="number"
+                      min="1"
+                      max={relocateItem.quantity}
+                      placeholder="1"
+                      className="form-input"
+                      value={relocateQty}
+                      onChange={(e) => setRelocateQty(sanitizeIntInput(e.target.value))}
+                      onBlur={() => {
+                        if (relocateQty === '' || Number(relocateQty) < 1) setRelocateQty('1');
+                      }}
+                    />
                   </div>
                   <div>
                     <label style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>Chọn Tầng đích đến:</label>

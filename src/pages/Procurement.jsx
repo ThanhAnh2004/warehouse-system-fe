@@ -7,7 +7,6 @@ import CreatePurchaseOrderModal from '../components/CreatePurchaseOrderModal';
 import {
   Building2,
   FileText,
-  Sparkles,
   Plus,
   CheckCircle2,
   Clock,
@@ -196,36 +195,12 @@ const Procurement = () => {
     if (!(await showConfirm('Xác nhận tiếp nhận hàng về kho qua CỬA 01 - IN? Số lượng tồn kho sẽ được cập nhật tự động.'))) return;
     try {
       await apiClient.post(`/procurement/purchase-orders/${id}/receive`);
+      window.dispatchEvent(new Event('wms:refresh-notifications'));
       showAlert('Đã tiếp nhận hàng thành công qua CỬA 01 - IN! Tồn kho hệ thống đã được gia tăng.', 'success', 'Nhập Kho Thành Công');
       fetchPOs();
       if (showDetailModal) setShowDetailModal(false);
     } catch (err) {
       showAlert('Lỗi nhập kho: ' + (err.response?.data?.message || err.message), 'error', 'Lỗi Nhập Kho');
-    }
-  };
-
-  const [autoPOLoading, setAutoPOLoading] = useState(false);
-
-  const handleTriggerAutoPO = async () => {
-    const confirmed = await showConfirm(
-      'Hệ thống AI sẽ quét toàn bộ sản phẩm dưới ngưỡng an toàn và tự động tạo các đơn đặt hàng (PO) theo nhà cung cấp tương ứng. Bạn có muốn tiếp tục?',
-      { title: 'Đặt Hàng Tự Động (AI)', confirmText: 'Chạy Đặt Hàng Tự Động' },
-    );
-    if (!confirmed) return;
-    try {
-      setAutoPOLoading(true);
-      const res = await apiClient.post('/procurement/trigger-auto-po');
-      const count = res.data?.generatedCount ?? 0;
-      showAlert(
-        res.data?.message || (count > 0 ? `Đã tự động lập ${count} đơn đặt hàng mới.` : 'Không có sản phẩm nào cần lập đơn bổ sung.'),
-        count > 0 ? 'success' : 'info',
-        'Đặt Hàng Tự Động (AI)',
-      );
-      if (count > 0) fetchPOs();
-    } catch (err) {
-      showAlert('Lỗi chạy Đặt Hàng Tự Động: ' + (err.response?.data?.message || err.message), 'error', 'Lỗi Hệ Thống');
-    } finally {
-      setAutoPOLoading(false);
     }
   };
 
@@ -444,32 +419,14 @@ const Procurement = () => {
 
         <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
           {(isSystemAdmin || hasPermission('procurement:create')) && (
-            <>
-              <button
-                className="btn btn-outline"
-                onClick={handleTriggerAutoPO}
-                disabled={autoPOLoading}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '0.5rem',
-                  borderColor: '#7c3aed',
-                  color: '#7c3aed',
-                  background: 'rgba(124, 58, 237, 0.08)',
-                }}
-              >
-                <Sparkles size={17} />
-                <span>{autoPOLoading ? 'Đang quét AI...' : 'Đặt Hàng Tự Động (AI)'}</span>
-              </button>
-              <button
-                className="btn btn-primary"
-                onClick={openCreatePOModal}
-                style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}
-              >
-                <Plus size={18} />
-                <span>Tạo đơn đặt hàng mới</span>
-              </button>
-            </>
+            <button
+              className="btn btn-primary"
+              onClick={openCreatePOModal}
+              style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}
+            >
+              <Plus size={18} />
+              <span>Tạo đơn đặt hàng mới</span>
+            </button>
           )}
         </div>
       </div>

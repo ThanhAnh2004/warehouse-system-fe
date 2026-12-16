@@ -471,16 +471,18 @@ const Dashboard = () => {
   const healthyCount = analytics?.stockStatus?.healthy || 0;
   const lowCount = analytics?.stockStatus?.low || 0;
   const overCount = analytics?.stockStatus?.over || 0;
-  const totalStatusSkus = healthyCount + lowCount + overCount;
-  const healthyPct = totalStatusSkus > 0 ? Math.round((healthyCount / totalStatusSkus) * 100) : 0;
+  const unstockedCount = analytics?.stockStatus?.unstocked || 0;
+  const stockedStatusSkus = healthyCount + lowCount + overCount;
+  const totalStatusSkus = stockedStatusSkus + unstockedCount;
+  const healthyPct = stockedStatusSkus > 0 ? Math.round((healthyCount / stockedStatusSkus) * 100) : 0;
 
   const stockStatusData = analytics
     ? {
-        labels: ['An toàn', 'Cần nhập thêm', 'Dư thừa'],
+        labels: unstockedCount > 0 ? ['An toàn', 'Cần nhập thêm', 'Dư thừa', 'Chưa nhập kho'] : ['An toàn', 'Cần nhập thêm', 'Dư thừa'],
         datasets: [
           {
-            data: [healthyCount, lowCount, overCount],
-            backgroundColor: ['#10b981', '#f59e0b', '#6366f1'],
+            data: unstockedCount > 0 ? [healthyCount, lowCount, overCount, unstockedCount] : [healthyCount, lowCount, overCount],
+            backgroundColor: unstockedCount > 0 ? ['#10b981', '#f59e0b', '#6366f1', '#94a3b8'] : ['#10b981', '#f59e0b', '#6366f1'],
             borderColor: isDark ? '#101c44' : '#ffffff',
             borderWidth: 3,
             hoverOffset: 6,
@@ -1345,6 +1347,12 @@ const Dashboard = () => {
                   <div style={{ color: 'var(--text-secondary)', fontSize: '0.72rem' }}>Dư thừa</div>
                   <strong style={{ color: '#6366f1' }}>{overCount}</strong>
                 </div>
+                {unstockedCount > 0 && (
+                  <div style={{ textAlign: 'center' }}>
+                    <div style={{ color: 'var(--text-secondary)', fontSize: '0.72rem' }}>Chưa nhập</div>
+                    <strong style={{ color: '#64748b' }}>{unstockedCount}</strong>
+                  </div>
+                )}
               </div>
             </div>
           </div>

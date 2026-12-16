@@ -83,9 +83,12 @@ const EoqCard = ({ product, currentStock: passedStock, forecast, forecastMeta })
   }
 
   // 2. Thông số kinh tế & Tồn kho
+  const effectiveLeadTime = Math.max(1, Number(leadTime) || 1);
+  const effectiveOrderingCost = Math.max(0, Number(orderingCost) || 0);
+  const effectiveHoldingRatePct = Math.max(1, Number(holdingRatePct) || 1);
   const unitPrice = Number(product?.price) || 0;
   const currentStock = passedStock !== undefined ? Number(passedStock) : (Number(product?.quantity) || 0);
-  const holdingCostPerUnit = (holdingRatePct / 100) * unitPrice; // H
+  const holdingCostPerUnit = (effectiveHoldingRatePct / 100) * unitPrice; // H
   const annualDemand = Math.max(1, avgDailyDemand * 365); // D
 
   // Z-score
@@ -94,17 +97,17 @@ const EoqCard = ({ product, currentStock: passedStock, forecast, forecastMeta })
 
   // 3. Công thức Quyết định Tồn kho chuẩn (Mục 2.5 & 3.4 PDF)
   // Safety Stock (SS) = Z * sigma_d * sqrt(L)
-  const safetyStock = Math.ceil(zScore * stdDailyDemand * Math.sqrt(leadTime));
+  const safetyStock = Math.ceil(zScore * stdDailyDemand * Math.sqrt(effectiveLeadTime));
 
   // Lead-time Demand = avgDailyDemand * L
-  const leadTimeDemand = avgDailyDemand * leadTime;
+  const leadTimeDemand = avgDailyDemand * effectiveLeadTime;
 
   // Reorder Point (ROP) = (avgDailyDemand * L) + Safety Stock
   const reorderPoint = Math.ceil(leadTimeDemand + safetyStock);
 
   // EOQ = sqrt(2 * D * S / H)
   const canComputeEOQ = annualDemand > 0 && holdingCostPerUnit > 0;
-  const eoq = canComputeEOQ ? Math.round(Math.sqrt((2 * annualDemand * orderingCost) / holdingCostPerUnit)) : 0;
+  const eoq = canComputeEOQ ? Math.round(Math.sqrt((2 * annualDemand * effectiveOrderingCost) / holdingCostPerUnit)) : 0;
 
   // Tồn kho dự phóng sau kỳ dự báo (Projected Stock = Current Stock - Expected Demand)
   const projectedStock = Math.round((currentStock - totalForecastDemand) * 10) / 10;
@@ -249,7 +252,14 @@ const EoqCard = ({ product, currentStock: passedStock, forecast, forecastMeta })
               max="60"
               className="form-input"
               value={leadTime}
-              onChange={(e) => setLeadTime(Math.max(1, Number(e.target.value)))}
+              onChange={(e) => {
+                const raw = e.target.value;
+                setLeadTime(raw === '' ? '' : String(parseInt(raw.replace(/[^\d]/g, '') || '0', 10)));
+              }}
+              onBlur={() => {
+                if (leadTime === '' || Number(leadTime) < 1) setLeadTime(1);
+                else setLeadTime(Math.min(60, Number(leadTime)));
+              }}
               style={{ padding: '0.45rem 0.65rem' }}
             />
           </div>
@@ -280,7 +290,14 @@ const EoqCard = ({ product, currentStock: passedStock, forecast, forecastMeta })
               step="5000"
               className="form-input"
               value={orderingCost}
-              onChange={(e) => setOrderingCost(Number(e.target.value))}
+              onChange={(e) => {
+                const raw = e.target.value;
+                setOrderingCost(raw === '' ? '' : String(parseInt(raw.replace(/[^\d]/g, '') || '0', 10)));
+              }}
+              onBlur={() => {
+                if (orderingCost === '' || Number(orderingCost) < 1000) setOrderingCost(50000);
+                else setOrderingCost(Number(orderingCost));
+              }}
               style={{ padding: '0.45rem 0.65rem' }}
             />
           </div>
@@ -295,7 +312,14 @@ const EoqCard = ({ product, currentStock: passedStock, forecast, forecastMeta })
               max="100"
               className="form-input"
               value={holdingRatePct}
-              onChange={(e) => setHoldingRatePct(Number(e.target.value))}
+              onChange={(e) => {
+                const raw = e.target.value;
+                setHoldingRatePct(raw === '' ? '' : String(parseInt(raw.replace(/[^\d]/g, '') || '0', 10)));
+              }}
+              onBlur={() => {
+                if (holdingRatePct === '' || Number(holdingRatePct) < 1) setHoldingRatePct(20);
+                else setHoldingRatePct(Math.min(100, Number(holdingRatePct)));
+              }}
               style={{ padding: '0.45rem 0.65rem' }}
             />
           </div>
