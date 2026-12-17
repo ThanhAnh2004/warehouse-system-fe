@@ -28,10 +28,10 @@ import {
 import './Alerts.css';
 
 const ZONE_NAMES = {
-  'ZONE-HIGH-VAL': 'Khu Nhặt Hàng Nhanh (Kệ A)',
-  'ZONE-LARGE-APPLIANCE': 'Khu Luân Chuyển Vừa (Kệ B)',
-  'ZONE-ACCESSORIES': 'Khu Mật Độ Cao (Kệ C & D)',
-  'ZONE-ESD-TEMP': 'Phòng Chống Tĩnh Điện ESD',
+  'ZONE-HIGH-VAL': 'Khu Thiết Bị Công Nghệ (Kệ A)',
+  'ZONE-LARGE-APPLIANCE': 'Khu Tivi & Điện Lạnh Cỡ Lớn (Kệ B)',
+  'ZONE-ACCESSORIES': 'Khu Phụ Kiện, Linh Kiện & Bảo Hành (Kệ C & D)',
+  'ZONE-ESD-TEMP': 'Khu Phụ Kiện, Linh Kiện & Bảo Hành (Kệ C & D)',
 };
 
 const fmtVND = (n) =>

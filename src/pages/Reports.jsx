@@ -62,10 +62,10 @@ ChartJS.register(
 );
 
 const ZONE_NAMES = {
-  'ZONE-HIGH-VAL': 'Khu Nhặt Hàng Nhanh (Giá Trị Cao)',
-  'ZONE-LARGE-APPLIANCE': 'Khu Luân Chuyển Vừa (Cỡ Lớn)',
-  'ZONE-ACCESSORIES': 'Khu Mật Độ Cao (Linh Kiện)',
-  'ZONE-ESD-TEMP': 'Phòng Chống Tĩnh Điện ESD',
+  'ZONE-HIGH-VAL': 'Khu Thiết Bị Công Nghệ',
+  'ZONE-LARGE-APPLIANCE': 'Khu Tivi & Điện Lạnh Cỡ Lớn',
+  'ZONE-ACCESSORIES': 'Khu Phụ Kiện, Linh Kiện & Bảo Hành',
+  'ZONE-ESD-TEMP': 'Khu Phụ Kiện, Linh Kiện & Bảo Hành',
 };
 
 const fmtVND = (n) =>
@@ -772,94 +772,7 @@ const Reports = () => {
     [chartTextColor, chartMutedColor, chartGridColor, isDark],
   );
 
-  // Chart 2: ABC Pareto Combo Chart
-  const paretoChartData = useMemo(() => {
-    const items = abcAnalysis.paretoTop;
-    return {
-      labels: items.map((p) => (p.sku?.length > 14 ? `${p.sku.slice(0, 13)}…` : p.sku || p.name.slice(0, 12))),
-      datasets: [
-        {
-          type: 'bar',
-          label: 'Doanh số (tỷ VNĐ)',
-          data: items.map((p) => Number((p.outboundRevenue / 1_000_000_000).toFixed(2))),
-          backgroundColor: items.map((p) =>
-            p.abcClass === 'A'
-              ? 'rgba(16, 185, 129, 0.85)'
-              : p.abcClass === 'B'
-              ? 'rgba(245, 158, 11, 0.85)'
-              : 'rgba(100, 116, 139, 0.7)',
-          ),
-          borderRadius: 6,
-          maxBarThickness: 26,
-          yAxisID: 'y',
-          order: 2,
-        },
-        {
-          type: 'line',
-          label: 'Tích lũy Pareto (%)',
-          data: items.map((p) => Number(p.cumPct.toFixed(1))),
-          borderColor: '#ef4444',
-          backgroundColor: 'rgba(239, 68, 68, 0.12)',
-          borderWidth: 2.5,
-          pointRadius: 3.5,
-          pointBackgroundColor: '#ef4444',
-          tension: 0.25,
-          yAxisID: 'y1',
-          order: 1,
-        },
-      ],
-    };
-  }, [abcAnalysis.paretoTop]);
-
-  const paretoChartOptions = useMemo(
-    () => ({
-      responsive: true,
-      maintainAspectRatio: false,
-      interaction: { mode: 'index', intersect: false },
-      plugins: {
-        legend: {
-          position: 'top',
-          labels: { color: chartTextColor, usePointStyle: true, padding: 12, font: { size: 11, weight: '600' } },
-        },
-        tooltip: {
-          backgroundColor: isDark ? '#0f172a' : '#1e293b',
-          callbacks: {
-            title: (items) => {
-              const idx = items[0]?.dataIndex;
-              const prod = abcAnalysis.paretoTop[idx];
-              return prod ? `[Nhóm ${prod.abcClass}] ${prod.name}` : '';
-            },
-            label: (ctx) => {
-              if (ctx.dataset.yAxisID === 'y1') return ` Tích lũy: ${ctx.parsed.y}%`;
-              const prod = abcAnalysis.paretoTop[ctx.dataIndex];
-              return ` Doanh số: ${fmtVND(prod?.outboundRevenue || 0)}`;
-            },
-          },
-        },
-      },
-      scales: {
-        x: {
-          grid: { display: false },
-          ticks: { color: chartMutedColor, font: { size: 10 }, maxRotation: 35, minRotation: 0 },
-        },
-        y: {
-          beginAtZero: true,
-          grid: { color: chartGridColor },
-          ticks: { color: chartMutedColor, font: { size: 10 }, callback: (v) => `${v} tỷ` },
-        },
-        y1: {
-          position: 'right',
-          min: 0,
-          max: 100,
-          grid: { drawOnChartArea: false },
-          ticks: { color: '#ef4444', font: { size: 10, weight: '600' }, callback: (v) => `${v}%` },
-        },
-      },
-    }),
-    [chartTextColor, chartMutedColor, chartGridColor, isDark, abcAnalysis.paretoTop],
-  );
-
-  // Chart 3: Category Inventory Value vs Outbound Revenue (Horizontal Bar)
+  // Chart 2: Category Inventory Value vs Outbound Revenue (Horizontal Bar)
   const categoryChartData = useMemo(() => {
     return {
       labels: categoryComparison.map((c) => c.category),
@@ -1133,7 +1046,7 @@ const Reports = () => {
         <div>
           <h1 className="text-title" style={{ margin: 0 }}>Báo Cáo & Phân Tích Hoạt Động Kho</h1>
           <p className="text-subtitle" style={{ fontSize: '0.9rem', marginTop: '0.3rem', marginBottom: 0 }}>
-            Đánh giá hiệu suất nhập – xuất, phân loại ABC (Pareto 80/20), vòng quay tồn kho, năng suất nhân sự & sức chứa kệ.
+            Đánh giá hiệu suất nhập – xuất, giá trị tồn kho theo danh mục, hiệu suất sản phẩm, năng suất nhân sự & sức chứa kệ.
           </p>
         </div>
 
@@ -1320,75 +1233,7 @@ const Reports = () => {
           </div>
         </div>
 
-        {/* KPI 4: Inventory Turnover & DOH */}
-        <div className="glass-card rep-kpi-card">
-          <div className="rep-kpi-top">
-            <div>
-              <div className="rep-kpi-label">Vòng Quay Tồn Kho</div>
-              <div className="rep-kpi-value" style={{ color: '#0284c7', marginTop: '0.35rem' }}>
-                {periodMetrics.turnoverRate.toFixed(2).replace('.', ',')}x
-              </div>
-            </div>
-            <div className="rep-kpi-icon" style={{ background: 'rgba(2, 132, 199, 0.14)', color: '#0284c7' }}>
-              <Activity size={20} />
-            </div>
-          </div>
-          <div className="rep-kpi-footer">
-            <span>
-              Lưu kho TB (DOH):{' '}
-              <strong
-                style={{ color: 'var(--text-primary)' }}
-                title={
-                  periodMetrics.daysOnHand !== null && periodMetrics.daysOnHand > 365
-                    ? `Ước tính ~${periodMetrics.daysOnHand.toLocaleString('vi-VN')} ngày theo tốc độ xuất của kỳ đang chọn`
-                    : undefined
-                }
-              >
-                {periodMetrics.daysOnHand === null
-                  ? 'Chưa phát sinh xuất'
-                  : periodMetrics.daysOnHand > 365
-                  ? '> 365 ngày'
-                  : `~${periodMetrics.daysOnHand.toLocaleString('vi-VN')} ngày`}
-              </strong>
-            </span>
-            <span className={`rep-delta-pill ${periodMetrics.turnoverRate >= 1 ? 'up' : 'neutral'}`}>
-              {periodMetrics.turnoverRate >= 2 ? 'Quay vòng nhanh' : periodMetrics.turnoverRate >= 0.5 ? 'Ổn định' : 'Chậm'}
-            </span>
-          </div>
-        </div>
-
-        {/* KPI 5: Net Flow */}
-        <div className="glass-card rep-kpi-card">
-          <div className="rep-kpi-top">
-            <div>
-              <div className="rep-kpi-label">Chênh Lệch Nhập – Xuất</div>
-              <div
-                className="rep-kpi-value"
-                style={{ color: periodMetrics.netFlowQty >= 0 ? 'var(--success)' : 'var(--warning)', marginTop: '0.35rem' }}
-              >
-                {periodMetrics.netFlowQty >= 0 ? '+' : ''}
-                {periodMetrics.netFlowQty.toLocaleString('vi-VN')}{' '}
-                <span style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-secondary)' }}>món</span>
-              </div>
-            </div>
-            <div className="rep-kpi-icon" style={{ background: 'var(--warning-light)', color: 'var(--warning)' }}>
-              <ArrowUpRight size={20} />
-            </div>
-          </div>
-          <div className="rep-kpi-footer">
-            <span>
-              Tỷ lệ Xuất / Nhập:{' '}
-              <strong style={{ color: 'var(--text-primary)' }}>
-                {periodMetrics.outInRatio !== null ? `${periodMetrics.outInRatio}%` : '—'}
-              </strong>
-            </span>
-            <span className="rep-delta-pill neutral">
-              {periodMetrics.netFlowQty >= 0 ? 'Tích lũy kho' : 'Xả tồn mạnh'}
-            </span>
-          </div>
-        </div>
-
-        {/* KPI 6: Stock Health & Rack Utilization */}
+        {/* KPI 4: Stock Health & Rack Utilization */}
         <div className="glass-card rep-kpi-card">
           <div className="rep-kpi-top">
             <div>
@@ -1439,97 +1284,28 @@ const Reports = () => {
         </div>
       </div>
 
-      {/* SECTION 2B: ABC PARETO 80/20 + CATEGORY VALUE COMPARISON */}
-      <div className="rep-charts-2col">
-        {/* Left: ABC Pareto */}
-        <div className="glass-card rep-card">
-          <div className="rep-card-head">
-            <div>
-              <h2 className="rep-card-title">
-                <PieChart size={20} color="var(--success)" />
-                Phân Tích ABC (Quy Tắc Pareto 80/20)
-              </h2>
-              <div className="rep-card-sub">
-                Xếp hạng SKU đóng góp doanh số xuất kho trong kỳ để ưu tiên vị trí kệ & dự trữ an toàn.
-              </div>
+      {/* SECTION 2B: CATEGORY VALUE COMPARISON */}
+      <div className="glass-card rep-card">
+        <div className="rep-card-head">
+          <div>
+            <h2 className="rep-card-title">
+              <SlidersHorizontal size={20} color="#8b5cf6" />
+              Tồn Kho vs Doanh Số Theo Danh Mục
+            </h2>
+            <div className="rep-card-sub">
+              So sánh vốn đang nằm trên kệ với doanh số xuất kho thực tế của từng nhóm ngành hàng.
             </div>
-          </div>
-
-          <div className="rep-abc-strip">
-            <div className="rep-abc-pill">
-              <div className="rep-abc-pill-head">
-                <span className="rep-abc-badge A">Nhóm A</span>
-                <span style={{ color: 'var(--success)' }}>{abcAnalysis.summary.A.share.toFixed(1)}% DS</span>
-              </div>
-              <div style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--text-primary)' }}>
-                {abcAnalysis.summary.A.count} SKU chủ lực
-              </div>
-              <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>
-                {fmtCompactVND(abcAnalysis.summary.A.revenue)}
-              </div>
-            </div>
-
-            <div className="rep-abc-pill">
-              <div className="rep-abc-pill-head">
-                <span className="rep-abc-badge B">Nhóm B</span>
-                <span style={{ color: 'var(--warning)' }}>{abcAnalysis.summary.B.share.toFixed(1)}% DS</span>
-              </div>
-              <div style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--text-primary)' }}>
-                {abcAnalysis.summary.B.count} SKU trung bình
-              </div>
-              <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>
-                {fmtCompactVND(abcAnalysis.summary.B.revenue)}
-              </div>
-            </div>
-
-            <div className="rep-abc-pill">
-              <div className="rep-abc-pill-head">
-                <span className="rep-abc-badge C">Nhóm C</span>
-                <span style={{ color: 'var(--text-secondary)' }}>{abcAnalysis.summary.C.share.toFixed(1)}% DS</span>
-              </div>
-              <div style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--text-primary)' }}>
-                {abcAnalysis.summary.C.count} SKU phụ / chậm
-              </div>
-              <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>
-                {fmtCompactVND(abcAnalysis.summary.C.revenue)}
-              </div>
-            </div>
-          </div>
-
-          <div className="rep-chart-box-sm">
-            {abcAnalysis.paretoTop.length > 0 ? (
-              <Chart type="bar" data={paretoChartData} options={paretoChartOptions} />
-            ) : (
-              <div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-secondary)', fontSize: '0.88rem' }}>
-                Chưa phát sinh giao dịch xuất kho trong kỳ để lập biểu đồ Pareto.
-              </div>
-            )}
           </div>
         </div>
 
-        {/* Right: Category Inventory vs Outbound Revenue */}
-        <div className="glass-card rep-card">
-          <div className="rep-card-head">
-            <div>
-              <h2 className="rep-card-title">
-                <SlidersHorizontal size={20} color="#8b5cf6" />
-                Tồn Kho vs Doanh Số Theo Danh Mục
-              </h2>
-              <div className="rep-card-sub">
-                So sánh vốn đang nằm trên kệ với doanh số xuất kho thực tế của từng nhóm ngành hàng.
-              </div>
+        <div className="rep-chart-box" style={{ height: '340px' }}>
+          {categoryComparison.length > 0 ? (
+            <Bar data={categoryChartData} options={categoryChartOptions} />
+          ) : (
+            <div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-secondary)' }}>
+              Chưa có dữ liệu phân bổ danh mục.
             </div>
-          </div>
-
-          <div className="rep-chart-box" style={{ height: '355px' }}>
-            {categoryComparison.length > 0 ? (
-              <Bar data={categoryChartData} options={categoryChartOptions} />
-            ) : (
-              <div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-secondary)' }}>
-                Chưa có dữ liệu phân bổ danh mục.
-              </div>
-            )}
-          </div>
+          )}
         </div>
       </div>
 
@@ -2084,9 +1860,9 @@ const Reports = () => {
         {/* 3 Zone Summary Cards */}
         <div className="rep-zone-grid">
           {[
-            { title: 'Khu Nhặt Hàng Nhanh (Kệ A1–A2)', meta: rackAnalytics.zoneA, color: '#10b981' },
-            { title: 'Khu Luân Chuyển Vừa (Kệ B1–B2)', meta: rackAnalytics.zoneB, color: '#3b82f6' },
-            { title: 'Khu Mật Độ Cao (Kệ C & D)', meta: rackAnalytics.zoneCD, color: '#8b5cf6' },
+            { title: 'Khu Thiết Bị Công Nghệ (Kệ A1–A2)', meta: rackAnalytics.zoneA, color: '#10b981' },
+            { title: 'Khu Tivi & Điện Lạnh Cỡ Lớn (Kệ B1–B2)', meta: rackAnalytics.zoneB, color: '#3b82f6' },
+            { title: 'Khu Phụ Kiện, Linh Kiện & Bảo Hành (Kệ C & D)', meta: rackAnalytics.zoneCD, color: '#8b5cf6' },
           ].map((z) => (
             <div key={z.title} className="rep-zone-card">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.45rem' }}>

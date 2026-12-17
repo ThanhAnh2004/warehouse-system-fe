@@ -2,7 +2,7 @@ import React, { useState, useEffect, useContext } from 'react';
 import apiClient from '../api/client';
 import { AuthContext } from '../context/AuthContext';
 import { useDialog } from '../context/DialogContext';
-import { Server, Database, Cpu, Box, Radio, RefreshCw, CheckCircle2, XCircle, Activity, ExternalLink, RotateCcw, Trash2, AlertTriangle, ShieldCheck } from 'lucide-react';
+import { Server, Database, Cpu, Box, Radio, RefreshCw, CheckCircle2, XCircle, Activity, RotateCcw, Trash2, AlertTriangle, ShieldCheck } from 'lucide-react';
 
 const CATEGORY_META = {
   gateway: { label: 'API Gateway', icon: Radio },
@@ -238,16 +238,6 @@ const SystemHealth = () => {
                   Quản lý hàng đợi RabbitMQ, theo dõi lỗi Dead Letter Queue (DLQ) & khôi phục tin nhắn sự cố.
                 </p>
               </div>
-
-              <a
-                href="http://localhost:15672"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="btn btn-outline"
-                style={{ background: 'var(--bg-glass)', display: 'inline-flex', alignItems: 'center', gap: '0.5rem' }}
-              >
-                <ExternalLink size={16} /> Mở RabbitMQ UI (Port 15672)
-              </a>
             </div>
 
             {actionMessage && (

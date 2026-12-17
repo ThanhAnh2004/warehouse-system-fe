@@ -106,7 +106,7 @@
 /* Executive KPI Grid (6 cards) */
 .rep-kpi-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 1.1rem;
   margin-bottom: 1.5rem;
 }
@@ -519,7 +519,7 @@
   }
 
   .rep-kpi-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
   }
 
   .rep-charts-2col {

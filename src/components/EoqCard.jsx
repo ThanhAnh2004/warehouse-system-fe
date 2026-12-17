@@ -36,7 +36,7 @@ const SERVICE_LEVEL_OPTIONS = [
   { label: '99% (Hàng trọng yếu/Đặc biệt - Z = 2.33)', value: 0.99, z: 2.33 },
 ];
 
-const EoqCard = ({ product, currentStock: passedStock, forecast, forecastMeta }) => {
+const EoqCard = ({ product, currentStock: passedStock, forecast, forecastMeta, onMinStockUpdated }) => {
   const { hasPermission } = useContext(AuthContext);
   const { showAlert, showConfirm } = useDialog();
   // Configurable parameters
@@ -122,18 +122,18 @@ const EoqCard = ({ product, currentStock: passedStock, forecast, forecastMeta })
 
   if (isIncubating) {
     const minStock = Number(product?.minStockLevel) || 20;
-    if (currentStock <= minStock) {
+    if (currentStock < minStock) {
       riskStatus = 'BELOW_ROP';
       badgeColor = '#f59e0b';
       statusTitle = 'DƯỚI ĐỊNH MỨC TỒN KHO TỐI THIỂU (Min Stock)';
-      statusDesc = `Sản phẩm mới đang trong thời gian tích lũy dữ liệu. Tồn kho hiện tại (${currentStock}) đang thấp hơn hoặc bằng ngưỡng tối thiểu Min (${minStock}). Khuyến nghị nhập thêm.`;
+      statusDesc = `Sản phẩm mới đang trong thời gian tích lũy dữ liệu. Tồn kho hiện tại (${currentStock}) đang thấp hơn ngưỡng tối thiểu Min (${minStock}). Khuyến nghị nhập thêm.`;
       isReorderNeeded = true;
       recommendedQty = Math.max(1, minStock * 2 - currentStock);
     } else {
       riskStatus = 'OPTIMAL';
       badgeColor = '#10b981';
       statusTitle = 'Tồn kho trên ngưỡng tối thiểu an toàn';
-      statusDesc = `Sản phẩm mới đang trong thời gian tích lũy dữ liệu. Tồn kho hiện tại (${currentStock}) lớn hơn ngưỡng tối thiểu (${minStock}).`;
+      statusDesc = `Sản phẩm mới đang trong thời gian tích lũy dữ liệu. Tồn kho hiện tại (${currentStock}) đạt ngưỡng tối thiểu (${minStock}).`;
       isReorderNeeded = false;
       recommendedQty = 0;
     }
@@ -144,7 +144,7 @@ const EoqCard = ({ product, currentStock: passedStock, forecast, forecastMeta })
     statusDesc = `Nhu cầu dự báo (${totalForecastDemand.toFixed(1)} ${unitLabel}) vượt quá lượng hàng có sẵn (${currentStock} ${unitLabel}). Tồn kho dự phóng sẽ âm (${projectedStock})!`;
     isReorderNeeded = true;
     recommendedQty = Math.max(eoq, Math.ceil(Math.abs(projectedStock) + safetyStock));
-  } else if (currentStock <= reorderPoint) {
+  } else if (currentStock < reorderPoint) {
     riskStatus = 'BELOW_ROP';
     badgeColor = '#f59e0b';
     statusTitle = 'DƯỚI NGƯỠNG ĐẶT HÀNG (Below ROP - Cần đặt bổ sung)';
@@ -171,14 +171,15 @@ const EoqCard = ({ product, currentStock: passedStock, forecast, forecastMeta })
     if (!product?.sku || reorderPoint <= 0 || isIncubating) return;
     setIsSyncingMin(true);
     try {
-      await apiClient.put(`/inventory/products/${product.sku}`, {
+      await apiClient.patch(`/inventory/products/${product.sku}`, {
         minStockLevel: reorderPoint
       });
       setSyncMinMsg(`Đã cập nhật Ngưỡng Min của sản phẩm thành ${reorderPoint} ${unitLabel} theo Điểm đặt hàng lại ROP!`);
       setTimeout(() => setSyncMinMsg(''), 6000);
-      if (product) {
-        product.minStockLevel = reorderPoint;
+      if (onMinStockUpdated) {
+        onMinStockUpdated(reorderPoint);
       }
+      window.dispatchEvent(new Event('wms:refresh-notifications'));
     } catch (err) {
       console.error('Lỗi khi đồng bộ Min:', err);
       showAlert('Không thể cập nhật Min Stock: ' + (err.response?.data?.message || err.message));
@@ -500,7 +501,7 @@ const EoqCard = ({ product, currentStock: passedStock, forecast, forecastMeta })
             Xem chi tiết công thức & cách tính →
           </button>
         </div>
-        • <b>Điểm đặt hàng lại (ROP = {isIncubating ? `Min ${product?.minStockLevel || 20}` : reorderPoint}):</b> Trả lời câu hỏi <i>"Khi nào nên đặt?"</i>. Khi tồn kho giảm xuống bằng hoặc dưới ROP, hệ thống cảnh báo cần đặt hàng ngay.<br />
+        • <b>Điểm đặt hàng lại (ROP = {isIncubating ? `Min ${product?.minStockLevel || 20}` : reorderPoint}):</b> Trả lời câu hỏi <i>"Khi nào nên đặt?"</i>. Khi tồn kho giảm xuống dưới ROP, hệ thống cảnh báo cần đặt hàng ngay.<br />
         • <b>Lượng đặt hàng kinh tế (EOQ = {isIncubating ? 'Chờ dữ liệu' : eoq}):</b> Trả lời câu hỏi <i>"Nên đặt bao nhiêu?"</i> để tổng chi phí lưu kho ({fmtVND(holdingCostPerUnit)}/năm) và chi phí đặt hàng ({fmtVND(orderingCost)}/đơn) là tối ưu nhất. <u>Không dùng EOQ làm ngưỡng đặt hàng</u>.<br />
         • <b>Tồn kho an toàn (Safety Stock = {isIncubating ? 'Chờ dữ liệu' : safetyStock}):</b> Đóng vai trò là gối đệm bảo hiểm bảo vệ kho trước sự biến động ngẫu nhiên của nhu cầu khách hàng.
       </div>

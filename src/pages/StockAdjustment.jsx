@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import apiClient from '../api/client';
 import { AuthContext } from '../context/AuthContext';
 import { useDialog } from '../context/DialogContext';
-import { ClipboardList, AlertTriangle, Send, PackageMinus, PackagePlus, Edit2, Trash2, X, Save, Calendar, User } from 'lucide-react';
+import { ClipboardList, AlertTriangle, Send, PackageMinus, PackagePlus, Edit2, Trash2, X, Save, Calendar, User, MapPin } from 'lucide-react';
 
 const ADJUSTMENT_TYPES = [
   { key: 'DAMAGED', label: 'Hàng hư hỏng / Đổ vỡ', direction: 'OUTBOUND' },
@@ -28,13 +28,17 @@ const StockAdjustment = () => {
   const canDelete = hasPermission('adjustments:delete');
   const [products, setProducts] = useState([]);
   const [productMap, setProductMap] = useState({});
+  const [allLocations, setAllLocations] = useState([]);
+  const [locationsMap, setLocationsMap] = useState({});
+  const [productStocks, setProductStocks] = useState([]);
+  const [stocksLoading, setStocksLoading] = useState(false);
   const [recent, setRecent] = useState([]);
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [message, setMessage] = useState({ type: '', text: '' });
   const [datePreset, setDatePreset] = useState('ALL');
 
-  const [form, setForm] = useState({ productId: '', typeKey: 'DAMAGED', quantity: 1, reason: '' });
+  const [form, setForm] = useState({ productId: '', location: '', typeKey: 'DAMAGED', quantity: '1', reason: '' });
 
   // Modals state
   const [editingTx, setEditingTx] = useState(null);
@@ -70,10 +74,74 @@ const StockAdjustment = () => {
       const map = {};
       list.forEach((p) => { map[p.id] = { name: p.name, sku: p.sku }; });
       setProductMap(map);
-      if (list.length > 0) setForm((f) => ({ ...f, productId: list[0].id }));
+      if (list.length > 0) setForm((f) => ({ ...f, productId: f.productId || list[0].id }));
     } catch (err) {
       console.error('Failed to fetch products:', err);
     }
+  };
+
+  const fetchLocations = async () => {
+    try {
+      const res = await apiClient.get('/inventory/locations');
+      const list = Array.isArray(res.data) ? res.data : (res.data?.data || []);
+      setAllLocations(list);
+      const map = {};
+      list.forEach((loc) => {
+        if (loc?.code) map[loc.code] = loc;
+      });
+      setLocationsMap(map);
+    } catch (err) {
+      console.error('Failed to fetch locations:', err);
+    }
+  };
+
+  const fetchProductStock = async (productId) => {
+    if (!productId) {
+      setProductStocks([]);
+      return;
+    }
+    try {
+      setStocksLoading(true);
+      const res = await apiClient.get(`/inventory/stock/${productId}`);
+      const rows = Array.isArray(res.data) ? res.data : (res.data?.data || []);
+      const normalized = rows
+        .map((r) => {
+          const code = r.location || 'DEFAULT_WAREHOUSE';
+          const currentQuantity = Number(r.currentQuantity) || 0;
+          const reservedQuantity = Number(r.reservedQuantity) || 0;
+          const available = Math.max(0, currentQuantity - reservedQuantity);
+          return { location: code, currentQuantity, reservedQuantity, available };
+        })
+        .filter((r) => r.currentQuantity > 0)
+        .sort((a, b) => {
+          // Ưu tiên vị trí còn hàng khả dụng; kệ vật lý trước Hàng chờ phân kệ
+          if ((a.available > 0) !== (b.available > 0)) return a.available > 0 ? -1 : 1;
+          const aIsQueue = a.location === 'DEFAULT_WAREHOUSE';
+          const bIsQueue = b.location === 'DEFAULT_WAREHOUSE';
+          if (aIsQueue !== bIsQueue) return aIsQueue ? 1 : -1;
+          return a.location.localeCompare(b.location);
+        });
+      setProductStocks(normalized);
+    } catch (err) {
+      console.error('Failed to fetch product stock:', err);
+      setProductStocks([]);
+    } finally {
+      setStocksLoading(false);
+    }
+  };
+
+  const formatLocationLabel = (code) => {
+    if (!code || code === 'DEFAULT_WAREHOUSE') return 'Hàng chờ phân kệ';
+    const loc = locationsMap[code];
+    if (loc?.rack && loc?.shelfLevel != null) {
+      return `${loc.rack} — Tầng ${loc.shelfLevel} (${code})`;
+    }
+    return `Kệ ${code}`;
+  };
+
+  const formatLocationShort = (code) => {
+    if (!code || code === 'DEFAULT_WAREHOUSE') return 'Hàng chờ phân kệ';
+    return `Kệ ${code}`;
   };
 
   const getPresetDates = (preset) => {
@@ -128,8 +196,41 @@ const StockAdjustment = () => {
 
   useEffect(() => {
     fetchProducts();
+    fetchLocations();
     fetchRecent('ALL');
   }, []);
+
+  useEffect(() => {
+    if (form.productId) {
+      fetchProductStock(form.productId);
+    } else {
+      setProductStocks([]);
+    }
+  }, [form.productId]);
+
+  const selectedType = ADJUSTMENT_TYPES.find((t) => t.key === form.typeKey) || ADJUSTMENT_TYPES[0];
+  const isIncreaseMode = selectedType.direction === 'INBOUND';
+
+  // Tự động chọn vị trí kiểm kê mặc định hợp lý khi đổi sản phẩm hoặc đổi chiều tăng/giảm
+  useEffect(() => {
+    if (stocksLoading) return;
+    setForm((prev) => {
+      if (!isIncreaseMode) {
+        const validAvail = productStocks.filter((s) => s.available > 0);
+        if (validAvail.some((s) => s.location === prev.location)) return prev;
+        if (validAvail.length > 0) return { ...prev, location: validAvail[0].location };
+        if (productStocks.length > 0) return { ...prev, location: productStocks[0].location };
+        return { ...prev, location: '' };
+      } else {
+        if (prev.location) return prev;
+        if (productStocks.length > 0) return { ...prev, location: productStocks[0].location };
+        return { ...prev, location: 'DEFAULT_WAREHOUSE' };
+      }
+    });
+  }, [productStocks, isIncreaseMode, stocksLoading]);
+
+  const selectedStockInfo = productStocks.find((s) => s.location === form.location) || null;
+  const hasAnyAvailableToDeduct = productStocks.some((s) => s.available > 0);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -137,18 +238,41 @@ const StockAdjustment = () => {
 
     const qty = parseInt(form.quantity, 10);
     if (!form.productId) return setMessage({ type: 'error', text: 'Vui lòng chọn sản phẩm.' });
+    if (!form.location) {
+      return setMessage({
+        type: 'error',
+        text: isIncreaseMode
+          ? 'Vui lòng chọn vị trí cần cộng tồn kho.'
+          : 'Sản phẩm này hiện không có tồn kho khả dụng tại vị trí nào để giảm.',
+      });
+    }
     if (isNaN(qty) || qty <= 0) return setMessage({ type: 'error', text: 'Số lượng phải lớn hơn 0.' });
     if (!form.reason.trim()) return setMessage({ type: 'error', text: 'Vui lòng nhập lý do / mô tả sự cố.' });
 
     const adjType = ADJUSTMENT_TYPES.find((t) => t.key === form.typeKey);
     const isIncrease = adjType.direction === 'INBOUND';
 
+    if (!isIncrease) {
+      const avail = selectedStockInfo ? selectedStockInfo.available : 0;
+      const total = selectedStockInfo ? selectedStockInfo.currentQuantity : 0;
+      const reserved = selectedStockInfo ? selectedStockInfo.reservedQuantity : 0;
+      if (qty > avail) {
+        return setMessage({
+          type: 'error',
+          text:
+            reserved > 0
+              ? `Không đủ tồn kho khả dụng tại ${formatLocationShort(form.location)} (Tổng tồn: ${total}, đang giữ chỗ đơn hàng: ${reserved}, khả dụng tối đa: ${avail}).`
+              : `Tồn kho tại ${formatLocationShort(form.location)} không đủ để giảm (Hiện tại: ${total}, yêu cầu giảm: ${qty}).`,
+        });
+      }
+    }
+
     const payload = {
       productId: form.productId,
       type: 'ADJUSTMENT',
       quantity: isIncrease ? qty : -qty,
-      locationFrom: 'DEFAULT_WAREHOUSE',
-      locationTo: 'DEFAULT_WAREHOUSE',
+      locationFrom: form.location,
+      locationTo: form.location,
       note: `[${adjType.label}] ${form.reason.trim()}`,
     };
 
@@ -156,9 +280,13 @@ const StockAdjustment = () => {
       setSubmitting(true);
       await apiClient.post('/transactions/adjustments', payload);
       window.dispatchEvent(new Event('wms:refresh-notifications'));
-      setMessage({ type: 'success', text: `Đã ghi nhận điều chỉnh kiểm kê: ${adjType.label} (${isIncrease ? '+' : '-'}${qty}).` });
-      setForm((f) => ({ ...f, quantity: 1, reason: '' }));
+      setMessage({
+        type: 'success',
+        text: `Đã ghi nhận điều chỉnh kiểm kê tại ${formatLocationShort(form.location)}: ${adjType.label} (${isIncrease ? '+' : '-'}${qty}).`,
+      });
+      setForm((f) => ({ ...f, quantity: '1', reason: '' }));
       fetchRecent(datePreset);
+      fetchProductStock(form.productId);
     } catch (err) {
       setMessage({ type: 'error', text: err.response?.data?.message || 'Ghi nhận điều chỉnh thất bại.' });
     } finally {
@@ -169,7 +297,7 @@ const StockAdjustment = () => {
   const handleOpenEdit = (tx) => {
     setEditingTx(tx);
     setEditForm({
-      quantity: Math.abs(tx.quantity),
+      quantity: String(Math.abs(tx.quantity)),
       note: tx.note || '',
     });
   };
@@ -187,9 +315,11 @@ const StockAdjustment = () => {
         quantity: isPositive ? qty : -qty,
         note: editForm.note.trim(),
       });
+      window.dispatchEvent(new Event('wms:refresh-notifications'));
       setMessage({ type: 'success', text: 'Đã cập nhật báo cáo điều chỉnh thành công.' });
       setEditingTx(null);
       fetchRecent(datePreset);
+      if (form.productId) fetchProductStock(form.productId);
     } catch (err) {
       showAlert('Lỗi cập nhật: ' + (err.response?.data?.message || err.message));
     } finally {
@@ -202,17 +332,17 @@ const StockAdjustment = () => {
     try {
       setDeletingLoading(true);
       await apiClient.delete(`/transactions/adjustments/${deletingTx.id}`);
+      window.dispatchEvent(new Event('wms:refresh-notifications'));
       setMessage({ type: 'success', text: 'Đã xóa báo cáo điều chỉnh thành công.' });
       setDeletingTx(null);
       fetchRecent(datePreset);
+      if (form.productId) fetchProductStock(form.productId);
     } catch (err) {
       showAlert('Lỗi xóa báo cáo: ' + (err.response?.data?.message || err.message));
     } finally {
       setDeletingLoading(false);
     }
   };
-
-  const selectedType = ADJUSTMENT_TYPES.find((t) => t.key === form.typeKey);
 
   const isMobile = window.innerWidth <= 768;
   const modalBackdropStyle = {
@@ -259,7 +389,15 @@ const StockAdjustment = () => {
           <form noValidate onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
             <div>
               <label className="text-subtitle" style={{ fontSize: '0.85rem', display: 'block', marginBottom: '0.35rem' }}>Sản Phẩm</label>
-              <select required className="form-input" value={form.productId} onChange={(e) => setForm({ ...form, productId: e.target.value })}>
+              <select
+                required
+                className="form-input"
+                value={form.productId}
+                onChange={(e) => {
+                  setMessage({ type: '', text: '' });
+                  setForm({ ...form, productId: e.target.value, location: '' });
+                }}
+              >
                 {products.map((p) => (
                   <option key={p.id} value={p.id}>{p.name} ({p.sku})</option>
                 ))}
@@ -269,21 +407,132 @@ const StockAdjustment = () => {
 
             <div>
               <label className="text-subtitle" style={{ fontSize: '0.85rem', display: 'block', marginBottom: '0.35rem' }}>Loại Sự Cố / Kiểm Kê</label>
-              <select className="form-input" value={form.typeKey} onChange={(e) => setForm({ ...form, typeKey: e.target.value })}>
+              <select className="form-input" value={form.typeKey} onChange={(e) => { setMessage({ type: '', text: '' }); setForm({ ...form, typeKey: e.target.value }); }}>
                 {ADJUSTMENT_TYPES.map((t) => (
                   <option key={t.key} value={t.key}>{t.label}</option>
                 ))}
               </select>
               <div style={{ marginTop: '0.5rem', fontSize: '0.8rem', color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                {selectedType.direction === 'INBOUND'
+                {isIncreaseMode
                   ? <><PackagePlus size={15} color="var(--success)" /> Tăng số lượng tồn kho (+)</>
                   : <><PackageMinus size={15} color="var(--danger)" /> Giảm số lượng tồn kho (-)</>}
               </div>
             </div>
 
             <div>
+              <label className="text-subtitle" style={{ fontSize: '0.85rem', display: 'block', marginBottom: '0.35rem' }}>
+                Vị Trí Kiểm Kê
+              </label>
+              <select
+                required
+                className="form-input"
+                value={form.location}
+                disabled={stocksLoading || (!isIncreaseMode && productStocks.length === 0)}
+                onChange={(e) => {
+                  setMessage({ type: '', text: '' });
+                  setForm({ ...form, location: e.target.value });
+                }}
+              >
+                {stocksLoading ? (
+                  <option value="">Đang tải vị trí tồn kho...</option>
+                ) : !isIncreaseMode ? (
+                  productStocks.length === 0 ? (
+                    <option value="">Sản phẩm chưa có tồn kho tại vị trí nào</option>
+                  ) : (
+                    productStocks.map((s) => (
+                      <option key={s.location} value={s.location} disabled={s.available <= 0}>
+                        {formatLocationLabel(s.location)} — Khả dụng: {s.available} / Tồn: {s.currentQuantity}
+                        {s.reservedQuantity > 0 ? ` (Giữ chỗ: ${s.reservedQuantity})` : ''}
+                        {s.available <= 0 ? ' [Đã giữ chỗ hết]' : ''}
+                      </option>
+                    ))
+                  )
+                ) : (
+                  <>
+                    <optgroup label="Vị trí đang lưu sản phẩm này">
+                      {productStocks.map((s) => (
+                        <option key={`cur-${s.location}`} value={s.location}>
+                          {formatLocationLabel(s.location)} — Tồn hiện tại: {s.currentQuantity}
+                        </option>
+                      ))}
+                      {!productStocks.some((s) => s.location === 'DEFAULT_WAREHOUSE') && (
+                        <option value="DEFAULT_WAREHOUSE">Hàng chờ phân kệ — Tồn hiện tại: 0</option>
+                      )}
+                    </optgroup>
+                    {allLocations.filter((l) => l.code && !productStocks.some((s) => s.location === l.code)).length > 0 && (
+                      <optgroup label="Tầng kệ kho khác">
+                        {allLocations
+                          .filter((l) => l.code && !productStocks.some((s) => s.location === l.code))
+                          .map((l) => (
+                            <option key={`shelf-${l.code}`} value={l.code}>
+                              {formatLocationLabel(l.code)} — Tồn hiện tại: 0
+                            </option>
+                          ))}
+                      </optgroup>
+                    )}
+                  </>
+                )}
+              </select>
+
+              {!stocksLoading && (
+                <div
+                  style={{
+                    marginTop: '0.45rem',
+                    padding: '0.5rem 0.65rem',
+                    borderRadius: '8px',
+                    fontSize: '0.76rem',
+                    lineHeight: 1.45,
+                    background: !isIncreaseMode && !hasAnyAvailableToDeduct
+                      ? 'rgba(239, 68, 68, 0.08)'
+                      : 'var(--bg-secondary, rgba(99, 102, 241, 0.06))',
+                    border: !isIncreaseMode && !hasAnyAvailableToDeduct
+                      ? '1px solid rgba(239, 68, 68, 0.25)'
+                      : '1px solid var(--border-color)',
+                    color: 'var(--text-secondary)',
+                  }}
+                >
+                  {!isIncreaseMode ? (
+                    !hasAnyAvailableToDeduct ? (
+                      <span style={{ color: 'var(--danger)', fontWeight: 600 }}>
+                        Không có tồn kho khả dụng để giảm (toàn bộ đang giữ chỗ đơn hàng hoặc bằng 0).
+                      </span>
+                    ) : selectedStockInfo ? (
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem 0.7rem', alignItems: 'center' }}>
+                        <span>Tổng tồn: <strong style={{ color: 'var(--text-primary)' }}>{selectedStockInfo.currentQuantity}</strong></span>
+                        {selectedStockInfo.reservedQuantity > 0 && (
+                          <span style={{ color: '#d97706', fontWeight: 600 }}>
+                            Đang giữ chỗ: {selectedStockInfo.reservedQuantity}
+                          </span>
+                        )}
+                        <span style={{ color: 'var(--success, #16a34a)', fontWeight: 700 }}>
+                          Giảm tối đa: {selectedStockInfo.available}
+                        </span>
+                      </div>
+                    ) : null
+                  ) : (
+                    <span>
+                      Tồn hiện tại tại <strong style={{ color: 'var(--text-primary)' }}>{formatLocationShort(form.location)}</strong>:{' '}
+                      <strong style={{ color: 'var(--accent-primary)' }}>{selectedStockInfo ? selectedStockInfo.currentQuantity : 0}</strong>
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <div>
               <label className="text-subtitle" style={{ fontSize: '0.85rem', display: 'block', marginBottom: '0.35rem' }}>Số lượng ảnh hưởng</label>
-              <input required type="number" min="1" className="form-input" value={form.quantity} onChange={(e) => setForm({ ...form, quantity: e.target.value })} />
+              <input
+                required
+                type="text"
+                inputMode="numeric"
+                className="form-input"
+                placeholder="Nhập số lượng..."
+                value={form.quantity}
+                onChange={(e) => {
+                  const digits = e.target.value.replace(/[^\d]/g, '').replace(/^0+(?=\d)/, '');
+                  setForm({ ...form, quantity: digits });
+                }}
+              />
             </div>
 
             <div>
@@ -291,7 +540,12 @@ const StockAdjustment = () => {
               <textarea required className="form-input" rows="3" style={{ resize: 'none', fontFamily: 'inherit' }} placeholder="Ví dụ: 3 chiếc bị vỡ do bốc xếp..." value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} />
             </div>
 
-            <button type="submit" className="btn btn-primary" disabled={submitting} style={{ marginTop: '0.5rem' }}>
+            <button
+              type="submit"
+              className="btn btn-primary"
+              disabled={submitting || stocksLoading || (!isIncreaseMode && !hasAnyAvailableToDeduct)}
+              style={{ marginTop: '0.5rem' }}
+            >
               <Send size={16} /> {submitting ? 'Đang gửi...' : 'Gửi Báo Cáo'}
             </button>
           </form>
@@ -422,7 +676,25 @@ const StockAdjustment = () => {
                       </td>
                       <td style={{ fontWeight: 600, fontSize: '0.83rem', padding: '0.75rem 0.45rem', lineHeight: 1.35, wordBreak: 'break-word' }}>
                         {t.productName || productMap[t.productId]?.name || t.productId}
-                        <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', fontWeight: 400, marginTop: '2px' }}>{t.productSku || productMap[t.productId]?.sku || ''}</div>
+                        <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', fontWeight: 400, marginTop: '2px', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '4px' }}>
+                          <span>{t.productSku || productMap[t.productId]?.sku || ''}</span>
+                          <span
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '2px',
+                              padding: '1px 5px',
+                              borderRadius: '5px',
+                              background: 'rgba(14, 165, 233, 0.1)',
+                              color: '#0284c7',
+                              fontSize: '0.66rem',
+                              fontWeight: 600,
+                            }}
+                          >
+                            <MapPin size={9} />
+                            {formatLocationShort(t.locationTo || t.locationFrom)}
+                          </span>
+                        </div>
                       </td>
                       <td style={{ textAlign: 'center', fontWeight: 700, fontSize: '0.86rem', padding: '0.75rem 0.2rem', color: isPositive ? 'var(--success)' : 'var(--danger)' }}>
                         {isPositive ? '+' : ''}{t.quantity}
@@ -536,20 +808,28 @@ const StockAdjustment = () => {
                   {productMap[editingTx.productId]?.name || editingTx.productId}
                 </div>
                 <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>SKU: {productMap[editingTx.productId]?.sku || 'N/A'}</div>
-                <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginTop: '0.35rem', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                  <User size={13} color="var(--accent-primary)" /> Người thực hiện: <strong style={{ color: 'var(--text-primary)' }}>{editingTx.createdBy || 'Hệ thống'}</strong>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', marginTop: '0.35rem', fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                    <MapPin size={13} color="#0284c7" /> Vị trí: <strong style={{ color: 'var(--text-primary)' }}>{formatLocationLabel(editingTx.locationTo || editingTx.locationFrom)}</strong>
+                  </span>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                    <User size={13} color="var(--accent-primary)" /> Người thực hiện: <strong style={{ color: 'var(--text-primary)' }}>{editingTx.createdBy || 'Hệ thống'}</strong>
+                  </span>
                 </div>
               </div>
 
               <div>
                 <label className="text-subtitle" style={{ fontSize: '0.85rem', fontWeight: 600, display: 'block', marginBottom: '0.4rem', color: 'var(--text-primary)' }}>Số lượng ảnh hưởng</label>
                 <input
-                  type="number"
-                  min="1"
+                  type="text"
+                  inputMode="numeric"
                   className="form-input"
                   style={{ fontSize: '1rem', fontWeight: 600, padding: '0.65rem 0.85rem' }}
                   value={editForm.quantity}
-                  onChange={(e) => setEditForm({ ...editForm, quantity: e.target.value })}
+                  onChange={(e) => {
+                    const digits = e.target.value.replace(/[^\d]/g, '').replace(/^0+(?=\d)/, '');
+                    setEditForm({ ...editForm, quantity: digits });
+                  }}
                   required
                 />
               </div>

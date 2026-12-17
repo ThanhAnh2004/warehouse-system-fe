@@ -192,11 +192,11 @@ const Procurement = () => {
   };
 
   const handleReceivePO = async (id) => {
-    if (!(await showConfirm('Xác nhận tiếp nhận hàng về kho qua CỬA 01 - IN? Số lượng tồn kho sẽ được cập nhật tự động.'))) return;
+    if (!(await showConfirm('Xác nhận tiếp nhận hàng về kho qua CỬA 01 - IN? Hàng nhập mới sẽ được đưa vào Hàng chờ phân kệ để nhân viên chủ động sắp xếp lên kệ.'))) return;
     try {
       await apiClient.post(`/procurement/purchase-orders/${id}/receive`);
       window.dispatchEvent(new Event('wms:refresh-notifications'));
-      showAlert('Đã tiếp nhận hàng thành công qua CỬA 01 - IN! Tồn kho hệ thống đã được gia tăng.', 'success', 'Nhập Kho Thành Công');
+      showAlert('Đã tiếp nhận hàng thành công qua CỬA 01 - IN! Hàng mới nhập đã được đưa vào Hàng chờ phân kệ.', 'success', 'Nhập Kho Thành Công');
       fetchPOs();
       if (showDetailModal) setShowDetailModal(false);
     } catch (err) {
@@ -1250,7 +1250,7 @@ const Procurement = () => {
                 onClick={(e) => e.stopPropagation()}
               >
                 {/* Header */}
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '1.15rem 1.5rem', borderBottom: '1px solid var(--border-color)', background: 'var(--bg-primary, #f8fafc)' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '1.15rem 1.5rem', borderBottom: '1px solid var(--border-color)', background: 'var(--bg-primary, #f8fafc)', flexShrink: 0 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
                     <div style={{ background: catalogVisual.gradient, color: 'white', width: 42, height: 42, borderRadius: 10, display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800 }}>
                       {catalogVisual.badge}
@@ -1276,7 +1276,7 @@ const Procurement = () => {
                 </div>
 
                 {/* Body */}
-                <div style={{ padding: '1.25rem 1.5rem', overflowY: 'auto', flex: 1, display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+                <div style={{ padding: '1.25rem 1.5rem', overflowY: 'auto', flex: '1 1 auto', minHeight: 0, maxHeight: 'calc(88vh - 145px)', display: 'block' }}>
                   {canEditCatalog && (
                     <form
                       onSubmit={handleAddCatalogProduct}
@@ -1285,6 +1285,7 @@ const Procurement = () => {
                         border: '1px solid var(--border-color)',
                         borderRadius: '12px',
                         padding: '0.9rem 1rem',
+                        marginBottom: '1rem',
                       }}
                     >
                       <div style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '0.6rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
@@ -1354,7 +1355,7 @@ const Procurement = () => {
                   )}
 
                   {/* Catalog Table */}
-                  <div style={{ border: '1px solid var(--border-color)', borderRadius: '12px', overflow: 'hidden' }}>
+                  <div style={{ border: '1px solid var(--border-color)', borderRadius: '12px', overflowX: 'auto' }}>
                     <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.84rem' }}>
                       <thead>
                         <tr style={{ background: 'var(--bg-primary, #f1f5f9)', color: 'var(--text-secondary)', textAlign: 'left', fontSize: '0.74rem', textTransform: 'uppercase' }}>
@@ -1461,7 +1462,7 @@ const Procurement = () => {
                 </div>
 
                 {/* Footer */}
-                <div style={{ padding: '0.85rem 1.5rem', borderTop: '1px solid var(--border-color)', background: 'var(--bg-primary, #f8fafc)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <div style={{ padding: '0.85rem 1.5rem', borderTop: '1px solid var(--border-color)', background: 'var(--bg-primary, #f8fafc)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexShrink: 0 }}>
                   <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
                     Khi tạo PO cho <strong>{catalogSupplier.name}</strong>, hệ thống chỉ cho phép chọn các sản phẩm trong danh sách trên.
                   </span>
