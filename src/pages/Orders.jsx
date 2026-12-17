@@ -312,6 +312,7 @@ const Orders = () => {
       window.dispatchEvent(new Event('wms:refresh-notifications'));
       showAlert(`Đơn hàng${orderNum} đã xuất kho thành công qua Cửa 02!`, 'success', 'Xuất Kho Thành Công');
       fetchOrders();
+      fetchProducts();
       if (showDetailModal) setShowDetailModal(false);
     } catch (err) {
       showAlert('Lỗi xuất kho: ' + (err.response?.data?.message || err.message), 'error', 'Lỗi');
@@ -332,6 +333,7 @@ const Orders = () => {
         'Hủy Đơn Thành Công',
       );
       fetchOrders();
+      fetchProducts();
       if (showDetailModal) setShowDetailModal(false);
     } catch (err) {
       showAlert('Lỗi hủy đơn hàng: ' + (err.response?.data?.message || err.message), 'error', 'Lỗi');
@@ -1079,7 +1081,28 @@ const Orders = () => {
                             <div style={{ fontWeight: 700, color: 'var(--text-primary)' }}>{it.productName}</div>
                             <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
                               Mã SKU: {it.sku}
-                              {it.locationCode ? ` · Vị trí: Kệ ${it.locationCode}` : ''}
+                              {it.locationCode
+                                ? (() => {
+                                    const raw = String(it.locationCode).trim();
+                                    const isMulti = raw.includes(',') || raw.includes('(');
+                                    if (isMulti) {
+                                      const formatted = raw
+                                        .split(',')
+                                        .map((seg) => {
+                                          const s = seg.trim();
+                                          if (s.startsWith('DEFAULT_WAREHOUSE')) {
+                                            return s.replace('DEFAULT_WAREHOUSE', 'Hàng chờ phân kệ');
+                                          }
+                                          return s.startsWith('Kệ ') || s.startsWith('Hàng chờ') ? s : `Kệ ${s}`;
+                                        })
+                                        .join(', ');
+                                      return ` · Vị trí lấy hàng: ${formatted}`;
+                                    }
+                                    return raw === 'DEFAULT_WAREHOUSE'
+                                      ? ' · Vị trí: Hàng chờ phân kệ'
+                                      : ` · Vị trí: Kệ ${raw}`;
+                                  })()
+                                : ''}
                             </div>
                           </div>
                           <div style={{ textAlign: 'right', flexShrink: 0 }}>

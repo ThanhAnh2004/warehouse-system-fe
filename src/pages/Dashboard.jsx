@@ -10,7 +10,6 @@ import {
   ArrowLeftRight,
   Database,
   TrendingUp,
-  PieChart,
   Layers,
   Plus,
   RefreshCw,
@@ -19,7 +18,6 @@ import {
   Truck,
   ShoppingBag,
   ShoppingCart,
-  Sparkles,
   Clock,
   CheckCircle2,
   Repeat,
@@ -34,13 +32,12 @@ import {
   BarElement,
   PointElement,
   LineElement,
-  ArcElement,
   Title,
   Tooltip,
   Legend,
   Filler,
 } from 'chart.js';
-import { Bar, Line, Doughnut } from 'react-chartjs-2';
+import { Bar, Line } from 'react-chartjs-2';
 import './Dashboard.css';
 
 ChartJS.register(
@@ -49,7 +46,6 @@ ChartJS.register(
   BarElement,
   PointElement,
   LineElement,
-  ArcElement,
   Title,
   Tooltip,
   Legend,
@@ -119,7 +115,6 @@ const Dashboard = () => {
   const canOrdersRead = hasPermission('orders:read');
   const canOrdersCreate = hasPermission('orders:create');
   const canTxRead = hasPermission('transactions:read');
-  const canForecastRead = hasPermission('forecast:read');
   const canSystemRead = hasPermission('system:read');
   const canInventoryRead = hasPermission('products:read') || hasPermission('stock:read');
   const canLocationsRead = hasPermission('locations:read') || hasPermission('locations:allocate');
@@ -142,7 +137,6 @@ const Dashboard = () => {
   // Core data states
   const [reportData, setReportData] = useState(null);
   const [analytics, setAnalytics] = useState(null);
-  const [forecastTrends, setForecastTrends] = useState(null);
   const [locations, setLocations] = useState([]);
   const [purchaseOrders, setPurchaseOrders] = useState([]);
   const [orders, setOrders] = useState([]);
@@ -152,13 +146,11 @@ const Dashboard = () => {
   // Loading & UI controls
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [forecastLoading, setForecastLoading] = useState(false);
   const [analyticsLoading, setAnalyticsLoading] = useState(false);
   const [lastUpdated, setLastUpdated] = useState(null);
 
   const [trendDays, setTrendDays] = useState(30);
   const userPickedTrendRef = useRef(false);
-  const [forecastDays, setForecastDays] = useState(7);
   const [txCardMode, setTxCardMode] = useState('auto'); // 'auto' | 'month' | 'all'
   const [compareChartTab, setCompareChartTab] = useState('category'); // 'category' | 'io'
 
@@ -210,24 +202,6 @@ const Dashboard = () => {
       console.error('Failed to fetch locations:', err);
     }
   }, []);
-
-  const fetchForecastTrends = useCallback(async (days = forecastDays) => {
-    if (!canForecastRead) return;
-    try {
-      setForecastLoading(true);
-      const response = await apiClient.get('/reports/forecast-trends', {
-        params: { topN: 5, days },
-        timeout: 25000,
-      });
-      setForecastTrends(response.data);
-    } catch (error) {
-      if (error?.code !== 'ERR_CANCELED') {
-        console.error('Failed to fetch forecast trends:', error);
-      }
-    } finally {
-      setForecastLoading(false);
-    }
-  }, [canForecastRead, forecastDays]);
 
   const fetchOperationalWidgets = useCallback(async () => {
     const tasks = [];
@@ -291,10 +265,6 @@ const Dashboard = () => {
     fetchAnalytics(trendDays);
   }, [trendDays, fetchAnalytics]);
 
-  useEffect(() => {
-    fetchForecastTrends(forecastDays);
-  }, [forecastDays, fetchForecastTrends]);
-
   // Lock body scroll when low-stock modal is open
   useEffect(() => {
     if (showLowStockModal || showCreatePOModal) {
@@ -313,7 +283,6 @@ const Dashboard = () => {
       fetchReport(),
       fetchAnalytics(trendDays),
       fetchLocations(),
-      fetchForecastTrends(forecastDays),
       fetchOperationalWidgets(),
     ]);
     setLastUpdated(new Date());
@@ -467,98 +436,7 @@ const Dashboard = () => {
     },
   };
 
-  // 2. Stock Status Doughnut
-  const healthyCount = analytics?.stockStatus?.healthy || 0;
-  const lowCount = analytics?.stockStatus?.low || 0;
-  const overCount = analytics?.stockStatus?.over || 0;
-  const unstockedCount = analytics?.stockStatus?.unstocked || 0;
-  const stockedStatusSkus = healthyCount + lowCount + overCount;
-  const totalStatusSkus = stockedStatusSkus + unstockedCount;
-  const healthyPct = stockedStatusSkus > 0 ? Math.round((healthyCount / stockedStatusSkus) * 100) : 0;
-
-  const stockStatusData = analytics
-    ? {
-        labels: unstockedCount > 0 ? ['An toàn', 'Cần nhập thêm', 'Dư thừa', 'Chưa nhập kho'] : ['An toàn', 'Cần nhập thêm', 'Dư thừa'],
-        datasets: [
-          {
-            data: unstockedCount > 0 ? [healthyCount, lowCount, overCount, unstockedCount] : [healthyCount, lowCount, overCount],
-            backgroundColor: unstockedCount > 0 ? ['#10b981', '#f59e0b', '#6366f1', '#94a3b8'] : ['#10b981', '#f59e0b', '#6366f1'],
-            borderColor: isDark ? '#101c44' : '#ffffff',
-            borderWidth: 3,
-            hoverOffset: 6,
-          },
-        ],
-      }
-    : null;
-
-  const stockStatusOptions = {
-    responsive: true,
-    maintainAspectRatio: false,
-    cutout: '68%',
-    plugins: {
-      legend: {
-        position: 'bottom',
-        labels: { color: chartTextColor, usePointStyle: true, padding: 14, font: { size: 12 } },
-      },
-    },
-  };
-
-  // 3. AI Demand Forecast Area Chart
-  const hasForecast =
-    forecastTrends &&
-    Array.isArray(forecastTrends.aggregatedTrend) &&
-    forecastTrends.aggregatedTrend.length > 0;
-
-  const forecastChartData = hasForecast
-    ? {
-        labels: forecastTrends.aggregatedTrend.map((d) => {
-          const parts = String(d.date || '').split('-');
-          return parts.length === 3 ? `${parts[2]}/${parts[1]}` : d.date;
-        }),
-        datasets: [
-          {
-            label: 'Nhu cầu dự báo AI (món/ngày)',
-            data: forecastTrends.aggregatedTrend.map((d) => Number(d.predictedQuantity) || 0),
-            borderColor: '#6366f1',
-            backgroundColor: 'rgba(99, 102, 241, 0.18)',
-            tension: 0.35,
-            fill: true,
-            pointRadius: forecastDays > 14 ? 2 : 4,
-            pointBackgroundColor: '#6366f1',
-            borderWidth: 2.4,
-          },
-        ],
-      }
-    : null;
-
-  const forecastChartOptions = {
-    responsive: true,
-    maintainAspectRatio: false,
-    plugins: {
-      legend: {
-        position: 'top',
-        align: 'end',
-        labels: { color: chartTextColor, usePointStyle: true, boxWidth: 8, font: { size: 12 } },
-      },
-    },
-    scales: {
-      y: {
-        beginAtZero: true,
-        grid: { color: chartGridColor },
-        ticks: { color: chartMutedColor, font: { size: 11 } },
-      },
-      x: {
-        grid: { display: false },
-        ticks: {
-          color: chartMutedColor,
-          maxTicksLimit: 8,
-          font: { size: 11 },
-        },
-      },
-    },
-  };
-
-  // 4A. Category Inventory Value Breakdown (Horizontal Bar)
+  // 2A. Category Inventory Value Breakdown (Horizontal Bar)
   const sortedCategories = [...(analytics?.categoryBreakdown || [])]
     .sort((a, b) => (b.totalValue || 0) - (a.totalValue || 0))
     .slice(0, 7);
@@ -1205,7 +1083,7 @@ const Dashboard = () => {
             onClick={() => canLocationsRead && navigate('/warehouse-map?zone=ZONE-HIGH-VAL')}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.35rem' }}>
-              <span style={{ fontWeight: 800, fontSize: '0.84rem', color: '#10b981' }}>KHU NHẶT HÀNG NHANH (A1 & A2)</span>
+              <span style={{ fontWeight: 800, fontSize: '0.84rem', color: '#10b981' }}>KHU THIẾT BỊ CÔNG NGHỆ (A1 &amp; A2)</span>
               <span className="badge" style={{ background: '#10b981', color: '#fff', fontSize: '0.68rem', fontWeight: 800 }}>
                 {zoneHighVal.rate}%
               </span>
@@ -1229,7 +1107,7 @@ const Dashboard = () => {
             onClick={() => canLocationsRead && navigate('/warehouse-map?zone=ZONE-LARGE-APPLIANCE')}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.35rem' }}>
-              <span style={{ fontWeight: 800, fontSize: '0.84rem', color: '#3b82f6' }}>KHU LUÂN CHUYỂN VỪA (B1 & B2)</span>
+              <span style={{ fontWeight: 800, fontSize: '0.84rem', color: '#3b82f6' }}>KHU TIVI &amp; ĐIỆN LẠNH CỠ LỚN (B1 &amp; B2)</span>
               <span className="badge" style={{ background: '#3b82f6', color: '#fff', fontSize: '0.68rem', fontWeight: 800 }}>
                 {zoneLargeAppliance.rate}%
               </span>
@@ -1253,7 +1131,7 @@ const Dashboard = () => {
             onClick={() => canLocationsRead && navigate('/warehouse-map?zone=ZONE-ACCESSORIES')}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.35rem' }}>
-              <span style={{ fontWeight: 800, fontSize: '0.84rem', color: '#8b5cf6' }}>KHU MẬT ĐỘ CAO (KỆ C & KỆ D)</span>
+              <span style={{ fontWeight: 800, fontSize: '0.84rem', color: '#8b5cf6' }}>KHU PHỤ KIỆN, LINH KIỆN &amp; BẢO HÀNH (C &amp; D)</span>
               <span className="badge" style={{ background: '#8b5cf6', color: '#fff', fontSize: '0.68rem', fontWeight: 800 }}>
                 {zoneAccessories.rate}%
               </span>
@@ -1272,213 +1150,75 @@ const Dashboard = () => {
         </div>
       </div>
 
-      {/* ============ 5. BALANCED ANALYTICS & AI FORECAST CHARTS ============ */}
+      {/* ============ 5. BALANCED ANALYTICS CHARTS ============ */}
       {analytics && (
-        <>
-          <div className="dash-charts-row-1">
-            {/* Wide Trend Chart with 14 / 30 / 90 day toggle */}
-            <div className="dash-panel-card">
-              <div className="dash-panel-header">
-                <h3 className="dash-panel-title">
-                  <TrendingUp size={19} color="var(--accent-primary)" />
-                  <span>Xu Hướng Biến Động Nhập / Xuất ({trendDays} ngày)</span>
-                </h3>
-                <div className="dash-pill-group">
-                  {[14, 30, 90].map((d) => (
-                    <button
-                      key={d}
-                      type="button"
-                      className={`dash-pill-btn ${trendDays === d ? 'active' : ''}`}
-                      onClick={() => {
-                        userPickedTrendRef.current = true;
-                        setTrendDays(d);
-                      }}
-                    >
-                      {d} ngày
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <div className="dash-chart-box" style={{ opacity: analyticsLoading ? 0.55 : 1, transition: 'opacity 0.2s' }}>
-                {trendData && <Line options={trendOptions} data={trendData} />}
+        <div className="dash-charts-row-2">
+          {/* Trend Chart with 14 / 30 / 90 day toggle */}
+          <div className="dash-panel-card">
+            <div className="dash-panel-header">
+              <h3 className="dash-panel-title">
+                <TrendingUp size={19} color="var(--accent-primary)" />
+                <span>Xu Hướng Biến Động Nhập / Xuất ({trendDays} ngày)</span>
+              </h3>
+              <div className="dash-pill-group">
+                {[14, 30, 90].map((d) => (
+                  <button
+                    key={d}
+                    type="button"
+                    className={`dash-pill-btn ${trendDays === d ? 'active' : ''}`}
+                    onClick={() => {
+                      userPickedTrendRef.current = true;
+                      setTrendDays(d);
+                    }}
+                  >
+                    {d} ngày
+                  </button>
+                ))}
               </div>
             </div>
+            <div className="dash-chart-box" style={{ height: '310px', opacity: analyticsLoading ? 0.55 : 1, transition: 'opacity 0.2s' }}>
+              {trendData && <Line options={trendOptions} data={trendData} />}
+            </div>
+          </div>
 
-            {/* Doughnut Stock Health with Center KPI */}
-            <div className="dash-panel-card">
-              <div className="dash-panel-header">
-                <h3 className="dash-panel-title">
-                  <PieChart size={19} color="var(--success)" />
-                  <span>Sức Khỏe Tồn Kho</span>
-                </h3>
-                <span className="badge badge-outline" style={{ fontSize: '0.72rem' }}>
-                  {totalStatusSkus} SKU
+          {/* Category Valuation / Inbound-Outbound Comparison Switcher */}
+          <div className="dash-panel-card">
+            <div className="dash-panel-header">
+              <h3 className="dash-panel-title">
+                <BarChart3 size={19} color="var(--accent-primary)" />
+                <span>
+                  {compareChartTab === 'category'
+                    ? 'Giá Trị Tồn Kho Theo Danh Mục'
+                    : 'Tương Quan Tổng Nhập / Xuất Kho'}
                 </span>
-              </div>
-              <div className="dash-doughnut-wrap">
-                {stockStatusData && <Doughnut options={stockStatusOptions} data={stockStatusData} />}
-                <div className="dash-doughnut-center">
-                  <span style={{ fontSize: '1.65rem', fontWeight: 800, color: 'var(--success)', lineHeight: 1 }}>
-                    {healthyPct}%
-                  </span>
-                  <span style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', fontWeight: 600, marginTop: 2 }}>
-                    An toàn
-                  </span>
-                </div>
-              </div>
-              <div
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-around',
-                  paddingTop: '0.5rem',
-                  borderTop: '1px solid var(--border-color)',
-                  fontSize: '0.78rem',
-                }}
-              >
-                <div style={{ textAlign: 'center' }}>
-                  <div style={{ color: 'var(--text-secondary)', fontSize: '0.72rem' }}>An toàn</div>
-                  <strong style={{ color: 'var(--success)' }}>{healthyCount}</strong>
-                </div>
-                <div style={{ textAlign: 'center' }}>
-                  <div style={{ color: 'var(--text-secondary)', fontSize: '0.72rem' }}>Cần nhập</div>
-                  <strong style={{ color: 'var(--warning)' }}>{lowCount}</strong>
-                </div>
-                <div style={{ textAlign: 'center' }}>
-                  <div style={{ color: 'var(--text-secondary)', fontSize: '0.72rem' }}>Dư thừa</div>
-                  <strong style={{ color: '#6366f1' }}>{overCount}</strong>
-                </div>
-                {unstockedCount > 0 && (
-                  <div style={{ textAlign: 'center' }}>
-                    <div style={{ color: 'var(--text-secondary)', fontSize: '0.72rem' }}>Chưa nhập</div>
-                    <strong style={{ color: '#64748b' }}>{unstockedCount}</strong>
-                  </div>
-                )}
+              </h3>
+              <div className="dash-pill-group">
+                <button
+                  type="button"
+                  className={`dash-pill-btn ${compareChartTab === 'category' ? 'active' : ''}`}
+                  onClick={() => setCompareChartTab('category')}
+                >
+                  Theo danh mục
+                </button>
+                <button
+                  type="button"
+                  className={`dash-pill-btn ${compareChartTab === 'io' ? 'active' : ''}`}
+                  onClick={() => setCompareChartTab('io')}
+                >
+                  Nhập vs Xuất
+                </button>
               </div>
             </div>
-          </div>
 
-          <div className="dash-charts-row-2">
-            {/* AI Demand Forecast Panel (XGBoost) */}
-            {canForecastRead && (
-              <div className="dash-panel-card">
-                <div className="dash-panel-header">
-                  <h3 className="dash-panel-title">
-                    <Sparkles size={19} color="#6366f1" />
-                    <span>Dự Báo Nhu Cầu Tiêu Thụ AI ({forecastDays} ngày tới)</span>
-                  </h3>
-                  <div className="dash-pill-group">
-                    {[7, 14, 30].map((d) => (
-                      <button
-                        key={d}
-                        type="button"
-                        className={`dash-pill-btn ${forecastDays === d ? 'active' : ''}`}
-                        onClick={() => setForecastDays(d)}
-                      >
-                        {d} ngày
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {forecastLoading && !hasForecast ? (
-                  <div className="dash-skeleton" style={{ height: '240px' }} />
-                ) : hasForecast ? (
-                  <>
-                    <div className="dash-chart-box" style={{ height: '205px', opacity: forecastLoading ? 0.55 : 1 }}>
-                      <Line options={forecastChartOptions} data={forecastChartData} />
-                    </div>
-                    {Array.isArray(forecastTrends.products) && forecastTrends.products.length > 0 && (
-                      <div className="dash-forecast-list">
-                        <div style={{ fontSize: '0.73rem', fontWeight: 700, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>
-                          Top sản phẩm tiêu thụ dự kiến ({forecastDays} ngày)
-                        </div>
-                        {forecastTrends.products.slice(0, 3).map((fp) => (
-                          <div
-                            key={fp.productId || fp.sku}
-                            className="dash-forecast-row"
-                            onClick={() => fp.sku && navigate(`/products/${encodeURIComponent(fp.sku)}`)}
-                            title="Xem chi tiết phân tích EOQ/ROP & dự báo AI"
-                          >
-                            <div style={{ minWidth: 0, flex: 1 }}>
-                              <div
-                                style={{
-                                  fontWeight: 700,
-                                  color: 'var(--text-primary)',
-                                  whiteSpace: 'nowrap',
-                                  overflow: 'hidden',
-                                  textOverflow: 'ellipsis',
-                                }}
-                              >
-                                {fp.name}
-                              </div>
-                              <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>
-                                SKU: {fp.sku} · Tồn hiện tại: <b>{fp.currentStock ?? 0}</b>
-                              </div>
-                            </div>
-                            <span
-                              className="badge"
-                              style={{
-                                background: 'rgba(99, 102, 241, 0.14)',
-                                color: '#6366f1',
-                                fontWeight: 700,
-                                fontSize: '0.74rem',
-                                flexShrink: 0,
-                              }}
-                            >
-                              ~{Math.round((Number(fp.totalForecast) || 0) * 10) / 10} món
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </>
-                ) : (
-                  <div style={{ padding: '2.5rem 1rem', textAlign: 'center', color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
-                    Đang tích lũy dữ liệu lưu chuyển kho cho mô hình dự báo AI.
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* Category Valuation / Inbound-Outbound Comparison Switcher */}
-            <div className="dash-panel-card">
-              <div className="dash-panel-header">
-                <h3 className="dash-panel-title">
-                  <BarChart3 size={19} color="var(--accent-primary)" />
-                  <span>
-                    {compareChartTab === 'category'
-                      ? 'Giá Trị Tồn Kho Theo Danh Mục'
-                      : 'Tương Quan Tổng Nhập / Xuất Kho'}
-                  </span>
-                </h3>
-                <div className="dash-pill-group">
-                  <button
-                    type="button"
-                    className={`dash-pill-btn ${compareChartTab === 'category' ? 'active' : ''}`}
-                    onClick={() => setCompareChartTab('category')}
-                  >
-                    Theo danh mục
-                  </button>
-                  <button
-                    type="button"
-                    className={`dash-pill-btn ${compareChartTab === 'io' ? 'active' : ''}`}
-                    onClick={() => setCompareChartTab('io')}
-                  >
-                    Nhập vs Xuất
-                  </button>
-                </div>
-              </div>
-
-              <div className="dash-chart-box" style={{ height: '310px' }}>
-                {compareChartTab === 'category' && categoryChartData ? (
-                  <Bar options={categoryChartOptions} data={categoryChartData} />
-                ) : (
-                  ioCompareData && <Bar options={ioCompareOptions} data={ioCompareData} />
-                )}
-              </div>
+            <div className="dash-chart-box" style={{ height: '310px' }}>
+              {compareChartTab === 'category' && categoryChartData ? (
+                <Bar options={categoryChartOptions} data={categoryChartData} />
+              ) : (
+                ioCompareData && <Bar options={ioCompareOptions} data={ioCompareData} />
+              )}
             </div>
           </div>
-        </>
+        </div>
       )}
 
       {/* ============ 6. ACTIONABLE OPERATIONS FEEDS (URGENT REORDER & RECENT ACTIVITY) ============ */}

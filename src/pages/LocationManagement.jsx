@@ -6,9 +6,9 @@ import { useDialog } from '../context/DialogContext';
 import { Layers, RefreshCw, Search, Plus, Edit2, Trash2, X, Save, AlertTriangle } from 'lucide-react';
 
 const ZONE_TRANSLATIONS = {
-  'ZONE-ACCESSORIES': { label: 'Khu Mật Độ Cao (Kệ C & Kệ D)', color: '#8b5cf6', bg: 'rgba(139, 92, 246, 0.12)' },
-  'ZONE-LARGE-APPLIANCE': { label: 'Khu Luân Chuyển Vừa (Kệ B1 & Kệ B2)', color: '#3b82f6', bg: 'rgba(59, 130, 246, 0.12)' },
-  'ZONE-HIGH-VAL': { label: 'Khu Nhặt Hàng Nhanh (Kệ A1 & Kệ A2)', color: '#10b981', bg: 'rgba(16, 185, 129, 0.12)' },
+  'ZONE-ACCESSORIES': { label: 'Khu Phụ Kiện, Linh Kiện & Bảo Hành (Kệ C & Kệ D)', color: '#8b5cf6', bg: 'rgba(139, 92, 246, 0.12)' },
+  'ZONE-LARGE-APPLIANCE': { label: 'Khu Tivi & Điện Lạnh Cỡ Lớn (Kệ B1 & Kệ B2)', color: '#3b82f6', bg: 'rgba(59, 130, 246, 0.12)' },
+  'ZONE-HIGH-VAL': { label: 'Khu Thiết Bị Công Nghệ (Kệ A1 & Kệ A2)', color: '#10b981', bg: 'rgba(16, 185, 129, 0.12)' },
 };
 
 const getZoneMeta = (zoneKey) => {

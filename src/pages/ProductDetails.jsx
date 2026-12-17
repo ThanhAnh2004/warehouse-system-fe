@@ -3,7 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import apiClient from '../api/client';
 import { useDialog } from '../context/DialogContext';
 import { AuthContext } from '../context/AuthContext';
-import { ArrowLeft, TrendingUp, PackageSearch, Tag, Edit2, Trash2, Save, X, Clock, AlertCircle, Sparkles, RefreshCw, MapPin, History, Layers } from 'lucide-react';
+import { ArrowLeft, TrendingUp, PackageSearch, Tag, Edit2, Trash2, Save, X, Clock, AlertCircle, Sparkles, RefreshCw, MapPin, History, Layers, Building2 } from 'lucide-react';
 import { calculateSuggestedMinStock } from '../utils/minStockCalculator';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
 import EoqCard from '../components/EoqCard';
@@ -76,6 +76,7 @@ const ProductDetails = () => {
   const [product, setProduct] = useState(null);
   const [stock, setStock] = useState(0);
   const [stockLocations, setStockLocations] = useState([]);
+  const [productSuppliers, setProductSuppliers] = useState([]);
   const [productTransactions, setProductTransactions] = useState([]);
   const [forecast, setForecast] = useState([]);
   const [forecastMeta, setForecastMeta] = useState(null);
@@ -103,7 +104,7 @@ const ProductDetails = () => {
       setProduct(prodData);
 
       if (prodData && prodData.id) {
-        const [stockRes, locsRes, txRes] = await Promise.allSettled([
+        const [stockRes, locsRes, txRes, supRes] = await Promise.allSettled([
           apiClient.get(`/inventory/stock/${prodData.id}`),
           canLocationsRead ? apiClient.get('/inventory/locations') : Promise.resolve({ data: [] }),
           canTxRead
@@ -111,6 +112,7 @@ const ProductDetails = () => {
                 params: { search: prodData.sku, limit: 30, sortBy: 'createdAt', sortOrder: 'DESC' },
               })
             : Promise.resolve({ data: { data: [] } }),
+          apiClient.get('/procurement/suppliers'),
         ]);
 
         const stockRows =
@@ -149,6 +151,26 @@ const ProductDetails = () => {
           })
           .sort((a, b) => (a.isQueue === b.isQueue ? b.currentQuantity - a.currentQuantity : a.isQueue ? 1 : -1));
         setStockLocations(enrichedStockLocs);
+
+        if (supRes.status === 'fulfilled') {
+          const allSuppliers = Array.isArray(supRes.value.data)
+            ? supRes.value.data
+            : (supRes.value.data?.data || []);
+          const matchedSuppliers = allSuppliers
+            .filter((sup) =>
+              (sup.products || []).some(
+                (sp) => sp.productId === prodData.id || sp.productSku === prodData.sku,
+              ),
+            )
+            .map((sup) => ({
+              id: sup.id,
+              code: sup.code,
+              name: sup.name,
+            }));
+          setProductSuppliers(matchedSuppliers);
+        } else {
+          setProductSuppliers([]);
+        }
 
         if (txRes.status === 'fulfilled') {
           const rawTxs = txRes.value.data?.data || (Array.isArray(txRes.value.data) ? txRes.value.data : []);
@@ -474,9 +496,40 @@ const ProductDetails = () => {
                     })()}
                   </div>
 
-                  <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem' }}>
                     <span style={{ color: 'var(--text-secondary)' }}>Ngưỡng báo thiếu (Min):</span>
                     <strong style={{ color: 'var(--text-primary)' }}>{product.minStockLevel || 20} {unitLabel}</strong>
+                  </div>
+
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.75rem' }}>
+                    <span style={{ color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>Nhà cung cấp:</span>
+                    {productSuppliers.length === 0 ? (
+                      <span style={{ color: 'var(--text-secondary)', fontStyle: 'italic', fontSize: '0.88rem', textAlign: 'right' }}>
+                        Chưa gán nhà cung cấp
+                      </span>
+                    ) : (
+                      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '0.25rem', textAlign: 'right' }}>
+                        {productSuppliers.map((sup) => (
+                          <span
+                            key={sup.id}
+                            onClick={() => hasPermission('procurement:read') && navigate('/procurement')}
+                            title={hasPermission('procurement:read') ? `Xem nhà cung cấp ${sup.name}` : sup.name}
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '4px',
+                              fontWeight: 700,
+                              fontSize: '0.88rem',
+                              color: hasPermission('procurement:read') ? 'var(--accent-primary)' : 'var(--text-primary)',
+                              cursor: hasPermission('procurement:read') ? 'pointer' : 'default',
+                            }}
+                          >
+                            <Building2 size={13} style={{ flexShrink: 0 }} />
+                            <span>{sup.name}</span>
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 </div>
 
@@ -513,7 +566,15 @@ const ProductDetails = () => {
         {/* Right Column: Analytics & Forecast */}
         {hasPermission('forecast:read') && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '2rem' }}>
-            <EoqCard product={product} currentStock={stock} forecast={forecast} forecastMeta={forecastMeta} />
+            <EoqCard
+              product={product}
+              currentStock={stock}
+              forecast={forecast}
+              forecastMeta={forecastMeta}
+              onMinStockUpdated={(newMin) =>
+                setProduct((prev) => (prev ? { ...prev, minStockLevel: newMin } : prev))
+              }
+            />
 
             <div className="glass-card" style={{ padding: '1.75rem', borderRadius: '16px' }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1.5rem', flexWrap: 'wrap', gap: '0.75rem' }}>

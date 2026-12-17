@@ -11,22 +11,22 @@ import {
 
 const ZONE_CONFIG = {
   'ZONE-ACCESSORIES': { 
-    labelVi: 'Khu Mật Độ Cao', 
-    name: 'Khu Lưu Trữ Mật Độ Cao (Kệ C & Kệ D)', 
+    labelVi: 'Khu Phụ Kiện, Linh Kiện & Bảo Hành', 
+    name: 'Khu Phụ Kiện, Linh Kiện & Bảo Hành (Kệ C & Kệ D)', 
     color: '#8b5cf6', 
     bg: 'rgba(139, 92, 246, 0.12)', 
     desc: 'Kệ C (4 Tầng Phụ Kiện, Linh Kiện) & Kệ D (3 Tầng Kỹ Thuật, Đổi Trả 30 Ngày & Bảo Hành)' 
   },
   'ZONE-LARGE-APPLIANCE': { 
-    labelVi: 'Khu Luân Chuyển Vừa', 
-    name: 'Khu Luân Chuyển Vừa (Điện Máy & Điện Lạnh Cỡ Lớn)', 
+    labelVi: 'Khu Tivi & Điện Lạnh Cỡ Lớn', 
+    name: 'Khu Tivi & Điện Lạnh Cỡ Lớn (Kệ B1 & Kệ B2)', 
     color: '#3b82f6', 
     bg: 'rgba(59, 130, 246, 0.12)', 
     desc: 'Kệ B1 (4 Tầng Smart TV & Loa) & Kệ B2 (4 Tầng Tủ Lạnh, Máy Giặt, Điều Hòa)' 
   },
   'ZONE-HIGH-VAL': { 
-    labelVi: 'Khu Nhặt Hàng Nhanh', 
-    name: 'Khu Nhặt Hàng Nhanh (Công Nghệ Giá Trị Cao)', 
+    labelVi: 'Khu Thiết Bị Công Nghệ', 
+    name: 'Khu Thiết Bị Công Nghệ (Kệ A1 & Kệ A2)', 
     color: '#10b981', 
     bg: 'rgba(16, 185, 129, 0.12)', 
     desc: 'Kệ A1 (3 Tầng Smartphone & Smartwatch) & Kệ A2 (3 Tầng MacBook, Laptop & iPad)' 
@@ -876,11 +876,11 @@ const WarehouseMap = () => {
               <div>
                 🎯 Vị trí tối ưu: <b>{putawayResult.rack ? `${putawayResult.rack} - Tầng ${putawayResult.shelfLevel} (${putawayResult.suggestedLocation})` : `Vị trí ${putawayResult.suggestedLocation}`}</b> ({
                   putawayResult.reason
-                    ?.replace(/ZONE-ACCESSORIES/g, 'Khu Mật Độ Cao')
-                    ?.replace(/ZONE-HIGH-VAL/g, 'Khu Nhặt Hàng Nhanh')
-                    ?.replace(/ZONE-LARGE-APPLIANCE/g, 'Khu Luân Chuyển Vừa')
-                    ?.replace(/ZONE-SERVICE-RMA/g, 'Khu Mật Độ Cao')
-                    ?.replace(/ZONE-ESD-TEMP/g, 'Khu Mật Độ Cao')
+                    ?.replace(/ZONE-ACCESSORIES/g, 'Khu Phụ Kiện, Linh Kiện & Bảo Hành')
+                    ?.replace(/ZONE-HIGH-VAL/g, 'Khu Thiết Bị Công Nghệ')
+                    ?.replace(/ZONE-LARGE-APPLIANCE/g, 'Khu Tivi & Điện Lạnh Cỡ Lớn')
+                    ?.replace(/ZONE-SERVICE-RMA/g, 'Khu Phụ Kiện, Linh Kiện & Bảo Hành')
+                    ?.replace(/ZONE-ESD-TEMP/g, 'Khu Phụ Kiện, Linh Kiện & Bảo Hành')
                 })
               </div>
               {(() => {
@@ -951,10 +951,10 @@ const WarehouseMap = () => {
             {/* 4 MAIN SPATIAL COLUMNS */}
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(220px, 1fr))', gap: '1rem', alignItems: 'start', width: '100%', boxSizing: 'border-box' }}>
               
-              {/* COLUMN 1: KHU MẬT ĐỘ CAO (KỆ C & KỆ D) */}
+              {/* COLUMN 1: KHU PHỤ KIỆN, LINH KIỆN & BẢO HÀNH (KỆ C & KỆ D) */}
               <div style={{ background: 'rgba(139, 92, 246, 0.08)', border: '1px solid rgba(139, 92, 246, 0.3)', borderRadius: '10px', padding: '0.75rem' }}>
-                <div style={{ fontSize: '0.82rem', fontWeight: 800, color: '#c084fc', marginBottom: '0.2rem', textAlign: 'center', borderBottom: '1px solid rgba(139, 92, 246, 0.25)', paddingBottom: '0.35rem' }}>
-                  KHU MẬT ĐỘ CAO (KỆ C & KỆ D)
+                <div style={{ fontSize: '0.8rem', fontWeight: 800, color: '#c084fc', marginBottom: '0.2rem', textAlign: 'center', borderBottom: '1px solid rgba(139, 92, 246, 0.25)', paddingBottom: '0.35rem' }}>
+                  KHU PHỤ KIỆN, LINH KIỆN &amp; BẢO HÀNH (KỆ C &amp; D)
                 </div>
                 <div style={{ fontSize: '0.68rem', color: '#94a3b8', textAlign: 'center', marginBottom: '0.65rem' }}>
                   Kệ C (4 Tầng Phụ Kiện) & Kệ D (3 Tầng Kỹ Thuật, Đổi Trả)
@@ -966,10 +966,10 @@ const WarehouseMap = () => {
                 )}
               </div>
 
-              {/* COLUMN 2: KHU LUÂN CHUYỂN VỪA - DÃY 1 (KỆ B1) */}
+              {/* COLUMN 2: KHU TIVI & ĐIỆN LẠNH CỠ LỚN - DÃY 1 (KỆ B1) */}
               <div style={{ background: 'rgba(59, 130, 246, 0.08)', border: '1px solid rgba(59, 130, 246, 0.3)', borderRadius: '10px', padding: '0.75rem' }}>
-                <div style={{ fontSize: '0.82rem', fontWeight: 800, color: '#60a5fa', marginBottom: '0.2rem', textAlign: 'center', borderBottom: '1px solid rgba(59, 130, 246, 0.25)', paddingBottom: '0.35rem' }}>
-                  KHU LUÂN CHUYỂN VỪA - DÃY 1 (KỆ B1)
+                <div style={{ fontSize: '0.8rem', fontWeight: 800, color: '#60a5fa', marginBottom: '0.2rem', textAlign: 'center', borderBottom: '1px solid rgba(59, 130, 246, 0.25)', paddingBottom: '0.35rem' }}>
+                  KHU TIVI &amp; ĐIỆN LẠNH CỠ LỚN - DÃY 1 (KỆ B1)
                 </div>
                 <div style={{ fontSize: '0.68rem', color: '#94a3b8', textAlign: 'center', marginBottom: '0.65rem' }}>
                   Kệ B1: 4 Tầng Smart TV & Dàn Âm Thanh
@@ -981,10 +981,10 @@ const WarehouseMap = () => {
                 )}
               </div>
 
-              {/* COLUMN 3: KHU NHẶT HÀNG NHANH (KỆ A1 & KỆ A2) */}
+              {/* COLUMN 3: KHU THIẾT BỊ CÔNG NGHỆ (KỆ A1 & KỆ A2) */}
               <div style={{ background: 'rgba(16, 185, 129, 0.08)', border: '2px solid rgba(16, 185, 129, 0.4)', borderRadius: '10px', padding: '0.75rem' }}>
-                <div style={{ fontSize: '0.82rem', fontWeight: 800, color: '#34d399', marginBottom: '0.2rem', textAlign: 'center', borderBottom: '1px solid rgba(16, 185, 129, 0.25)', paddingBottom: '0.35rem' }}>
-                  KHU NHẶT HÀNG NHANH (KỆ A1 & KỆ A2)
+                <div style={{ fontSize: '0.8rem', fontWeight: 800, color: '#34d399', marginBottom: '0.2rem', textAlign: 'center', borderBottom: '1px solid rgba(16, 185, 129, 0.25)', paddingBottom: '0.35rem' }}>
+                  KHU THIẾT BỊ CÔNG NGHỆ (KỆ A1 &amp; KỆ A2)
                 </div>
                 <div style={{ fontSize: '0.68rem', color: '#94a3b8', textAlign: 'center', marginBottom: '0.65rem' }}>
                   Kệ A1 (3 Tầng Smartphone) & Kệ A2 (3 Tầng Laptop & MacBook)
@@ -996,10 +996,10 @@ const WarehouseMap = () => {
                 )}
               </div>
 
-              {/* COLUMN 4: KHU LUÂN CHUYỂN VỪA - DÃY 2 (KỆ B2) */}
+              {/* COLUMN 4: KHU TIVI & ĐIỆN LẠNH CỠ LỚN - DÃY 2 (KỆ B2) */}
               <div style={{ background: 'rgba(59, 130, 246, 0.08)', border: '1px solid rgba(59, 130, 246, 0.3)', borderRadius: '10px', padding: '0.75rem' }}>
-                <div style={{ fontSize: '0.82rem', fontWeight: 800, color: '#60a5fa', marginBottom: '0.2rem', textAlign: 'center', borderBottom: '1px solid rgba(59, 130, 246, 0.25)', paddingBottom: '0.35rem' }}>
-                  KHU LUÂN CHUYỂN VỪA - DÃY 2 (KỆ B2)
+                <div style={{ fontSize: '0.8rem', fontWeight: 800, color: '#60a5fa', marginBottom: '0.2rem', textAlign: 'center', borderBottom: '1px solid rgba(59, 130, 246, 0.25)', paddingBottom: '0.35rem' }}>
+                  KHU TIVI &amp; ĐIỆN LẠNH CỠ LỚN - DÃY 2 (KỆ B2)
                 </div>
                 <div style={{ fontSize: '0.68rem', color: '#94a3b8', textAlign: 'center', marginBottom: '0.65rem' }}>
                   Kệ B2: 4 Tầng Tủ Lạnh, Máy Giặt & Điều Hòa
