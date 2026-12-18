@@ -62,10 +62,10 @@ ChartJS.register(
 );
 
 const ZONE_NAMES = {
-  'ZONE-HIGH-VAL': 'Khu Thiết Bị Công Nghệ',
-  'ZONE-LARGE-APPLIANCE': 'Khu Tivi & Điện Lạnh Cỡ Lớn',
-  'ZONE-ACCESSORIES': 'Khu Phụ Kiện, Linh Kiện & Bảo Hành',
-  'ZONE-ESD-TEMP': 'Khu Phụ Kiện, Linh Kiện & Bảo Hành',
+  'ZONE-HIGH-VAL': 'Khu Nhặt Hàng Nhanh (Giá Trị Cao)',
+  'ZONE-LARGE-APPLIANCE': 'Khu Luân Chuyển Vừa (Cỡ Lớn)',
+  'ZONE-ACCESSORIES': 'Khu Mật Độ Cao (Linh Kiện)',
+  'ZONE-ESD-TEMP': 'Khu Mật Độ Cao (Linh Kiện)',
 };
 
 const fmtVND = (n) =>
@@ -1860,9 +1860,9 @@ const Reports = () => {
         {/* 3 Zone Summary Cards */}
         <div className="rep-zone-grid">
           {[
-            { title: 'Khu Thiết Bị Công Nghệ (Kệ A1–A2)', meta: rackAnalytics.zoneA, color: '#10b981' },
-            { title: 'Khu Tivi & Điện Lạnh Cỡ Lớn (Kệ B1–B2)', meta: rackAnalytics.zoneB, color: '#3b82f6' },
-            { title: 'Khu Phụ Kiện, Linh Kiện & Bảo Hành (Kệ C & D)', meta: rackAnalytics.zoneCD, color: '#8b5cf6' },
+            { title: 'Khu Nhặt Hàng Nhanh (Kệ A1–A2)', meta: rackAnalytics.zoneA, color: '#10b981' },
+            { title: 'Khu Luân Chuyển Vừa (Kệ B1–B2)', meta: rackAnalytics.zoneB, color: '#3b82f6' },
+            { title: 'Khu Mật Độ Cao (Kệ C & D)', meta: rackAnalytics.zoneCD, color: '#8b5cf6' },
           ].map((z) => (
             <div key={z.title} className="rep-zone-card">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.45rem' }}>

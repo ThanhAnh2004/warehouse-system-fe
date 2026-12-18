@@ -1083,7 +1083,7 @@ const Dashboard = () => {
             onClick={() => canLocationsRead && navigate('/warehouse-map?zone=ZONE-HIGH-VAL')}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.35rem' }}>
-              <span style={{ fontWeight: 800, fontSize: '0.84rem', color: '#10b981' }}>KHU THIẾT BỊ CÔNG NGHỆ (A1 &amp; A2)</span>
+              <span style={{ fontWeight: 800, fontSize: '0.84rem', color: '#10b981' }}>KHU NHẶT HÀNG NHANH (A1 &amp; A2)</span>
               <span className="badge" style={{ background: '#10b981', color: '#fff', fontSize: '0.68rem', fontWeight: 800 }}>
                 {zoneHighVal.rate}%
               </span>
@@ -1107,7 +1107,7 @@ const Dashboard = () => {
             onClick={() => canLocationsRead && navigate('/warehouse-map?zone=ZONE-LARGE-APPLIANCE')}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.35rem' }}>
-              <span style={{ fontWeight: 800, fontSize: '0.84rem', color: '#3b82f6' }}>KHU TIVI &amp; ĐIỆN LẠNH CỠ LỚN (B1 &amp; B2)</span>
+              <span style={{ fontWeight: 800, fontSize: '0.84rem', color: '#3b82f6' }}>KHU LUÂN CHUYỂN VỪA (B1 &amp; B2)</span>
               <span className="badge" style={{ background: '#3b82f6', color: '#fff', fontSize: '0.68rem', fontWeight: 800 }}>
                 {zoneLargeAppliance.rate}%
               </span>
@@ -1131,7 +1131,7 @@ const Dashboard = () => {
             onClick={() => canLocationsRead && navigate('/warehouse-map?zone=ZONE-ACCESSORIES')}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.35rem' }}>
-              <span style={{ fontWeight: 800, fontSize: '0.84rem', color: '#8b5cf6' }}>KHU PHỤ KIỆN, LINH KIỆN &amp; BẢO HÀNH (C &amp; D)</span>
+              <span style={{ fontWeight: 800, fontSize: '0.84rem', color: '#8b5cf6' }}>KHU MẬT ĐỘ CAO (KỆ C &amp; KỆ D)</span>
               <span className="badge" style={{ background: '#8b5cf6', color: '#fff', fontSize: '0.68rem', fontWeight: 800 }}>
                 {zoneAccessories.rate}%
               </span>
